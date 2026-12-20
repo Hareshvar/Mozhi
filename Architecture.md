@@ -152,7 +152,25 @@ Run with `tools/routing_tests.py` (modes `check`, `synthetic`, `call`, `whatsapp
 - The Windows default *communications* mic was the AirPods headset mic. A call app left on "Default" would pick it and push the AirPods into hands-free mode. The setup guide must pick `CABLE Output` explicitly in each call app.
 - Re-scanning devices restarts PortAudio, which silently kills every open audio stream. Mozhi's streams register when they are created, and re-scans are skipped while any is open. A device change during a call is therefore handled by the device monitor (Phase 4), not by a re-scan.
 
-**Real call (Meet, Bluetooth/USB/wired headphones, WhatsApp):** run `call` and `whatsapp`; results go here.
+**Real Google Meet call (Dec 20, 2026).** Meet in Chrome on the laptop (mic = `CABLE Output`, speaker = laptop speakers), with a phone joined as the other side. Levels are for speech (the 90th percentile of 100 ms frames).
+
+| Test | Result |
+| --- | --- |
+| A | **Pass.** −17.3 dBFS unmuted vs −18.4 dBFS muted; nothing heard from the speakers while muted |
+| D | **Pass.** Call audio −16.3 dBFS. Mozhi's CABLE tone stood out +0.6 dB and its headphone tone −3.0 dB above neighbouring frequencies (present would be ≥ 10 dB) |
+| C, AirPods (Bluetooth) | **Pass.** Heard in the AirPods only |
+| C, wired 3.5 mm | **Pass.** Heard in the headphones only; separate endpoint from the speakers |
+| C, USB | Not run (no USB headphones) |
+| Outgoing path | **Pass.** `CABLE Output` −19.7 dBFS; the phone heard the sentence clearly |
+| "Listening to" | **Pass.** Media Player was named |
+| Wired fallback with Chrome | Information only: −18.3 dBFS normal, −31.7 dBFS ducked, −15.2 dBFS after +16.5 dB. Speech differs between takes, so the ±1 dB check is the synthetic one |
+
+**Lessons from the real call.**
+- **AirPods with an iPhone** switch to the phone when the phone joins a call. In the first run the line played into AirPods that were no longer connected to the laptop. The setup guide and the pre-call check must confirm the headphones are connected to the laptop, and the device monitor (Phase 4) should catch them leaving mid-call.
+- **Measuring a tone under speech:** speech at −17 dBFS puts −55 to −65 dBFS into any narrow band, so a fixed level threshold reads speech as a tone. Test D now judges how far the tone stands out from neighbouring frequencies (`levels.tone_prominence_db`).
+- Chrome also had an audio session on the AirPods (another tab or a Meet sound). Meet's call audio went to the laptop speakers as set.
+
+**WhatsApp Desktop:** run `whatsapp`; result goes here.
 
 --- | --- | --- |
 | A | Laptop speakers muted at the device: does loopback still get full level? | **Pass.** −23.0 dBFS muted vs −23.0 dBFS unmuted |
