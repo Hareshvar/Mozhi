@@ -29,6 +29,8 @@ import comtypes
 import numpy as np
 from comtypes import COMMETHOD, GUID, HRESULT, IUnknown
 
+from mozhi.audio.ringbuffer import RingBuffer
+
 VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK = "VAD\\Process_Loopback"
 
 AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK = 1
@@ -249,9 +251,13 @@ def _activate_process_loopback(pid: int, mode: int) -> IAudioClient:
 
 
 class ProcessLoopbackCapture:
-    """Background capture of a process tree's audio as int16 numpy blocks.
+    """Background capture of a process tree's audio.
 
-    on_audio(block) is called from the capture thread with shape (frames, channels).
+    Delivery, either or both:
+    - ring: float32 frames (-1..1), shape (frames, channels), written into a RingBuffer
+    - on_audio(block): called from the capture thread with int16 (frames, channels)
+
+    Mozhi uses EXCLUDE mode with its own PID: everything except Mozhi's tree.
     """
 
     def __init__(
@@ -261,10 +267,14 @@ class ProcessLoopbackCapture:
         samplerate: int = 48000,
         channels: int = 2,
         on_audio: Callable[[np.ndarray], None] | None = None,
+        ring: RingBuffer | None = None,
     ):
         self.pid, self.mode = pid, mode
         self.samplerate, self.channels = samplerate, channels
         self.on_audio = on_audio
+        self.ring = ring
+        if ring is not None and ring.channels != channels:
+            raise ValueError("ring buffer channel count must match the capture")
         self._stop = threading.Event()
         self._ready = threading.Event()
         self._error: BaseException | None = None
@@ -334,8 +344,11 @@ class ProcessLoopbackCapture:
                         raw = ctypes.string_at(data, frames * block_align)
                         block = np.frombuffer(raw, dtype=np.int16).reshape(-1, self.channels).copy()
                     capture.ReleaseBuffer(frames)
-                    if self.on_audio and frames:
-                        self.on_audio(block)
+                    if frames:
+                        if self.ring is not None:
+                            self.ring.write(block.astype(np.float32) / 32768.0)
+                        if self.on_audio:
+                            self.on_audio(block)
             client.Stop()
         except BaseException as e:  # surfaced to start() or logged by caller
             self._error = e

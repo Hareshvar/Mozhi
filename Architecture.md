@@ -82,6 +82,9 @@ Exclude mode captures **every** process except Mozhi: music, YouTube, Outlook di
 
 - The setup guide asks the host to close other audio apps and turn on Windows **Do not disturb** during calls.
 - During a call, Mozhi checks the audio sessions every second (`IAudioSessionManager2` + per-session `IAudioMeterInformation` peak). If any process that is not a known call app (`chrome`, `msedge`, `firefox`, `Zoom`, `ms-teams`/`Teams`, `WhatsApp`) is producing sound, the call screen shows **"Listening to: Spotify, Outlook"**.
+  - Sessions are read from **every** active output device, not just the Windows default: the call app plays to the laptop speakers while the default is often the headphones.
+  - A session counts as a call app if its own process **or any parent** is one. WhatsApp Desktop (`WhatsApp.Root`) and new Teams (`ms-teams`) play audio from child `msedgewebview2` processes.
+  - Windows notification sounds (process ID 0) are listed as "Windows sounds".
 - Windows reports sound per app, not per browser tab, so a second Chrome tab playing audio cannot be told apart from Meet. The setup guide covers this.
 - **Later improvement:** include mode targeting only the call app's process tree.
 
@@ -107,7 +110,7 @@ If the host picks a Bluetooth headset's microphone, Windows switches the headset
 
 ### 3.6 WhatsApp Desktop
 
-To be checked early in testing (release phase 4).
+Checked in Phase 1 with `tools/routing_tests.py whatsapp`.
 
 - If WhatsApp has its own mic and speaker settings, it is configured like the other call apps.
 - If it follows the Windows defaults, the setup is:
@@ -126,12 +129,32 @@ To be checked early in testing (release phase 4).
 
 Resampling uses a high-quality polyphase resampler (`scipy.signal.resample_poly` or `soxr`).
 
-### 3.8 Routing test results (Dec 20, 2026, this laptop)
+### 3.8 Routing test results (this laptop)
 
-Run with `tools/routing_tests.py`. A separate process played a -20 dBFS sine tone, standing in for the call app.
+Run with `tools/routing_tests.py` (modes `check`, `synthetic`, `call`, `whatsapp`; JSON logs in `logs/`).
+
+**Synthetic (Dec 20, 2026, Phase 1).** A stand-in call app (`tone_source.py`, outside Mozhi's process tree) played a 440 Hz tone at −20 dBFS peak (−23.0 dBFS RMS) on the laptop speakers. Mozhi played its own tones into `CABLE Input` (1 kHz, −20 dBFS) and the AirPods (1.3 kHz, −40 dBFS).
 
 | Test | Check | Result |
 | --- | --- | --- |
+| A | Speakers muted at the device: full level in the loopback? | **Pass.** −23.0 dBFS muted = −23.0 dBFS unmuted |
+| B | Volume 0 instead of mute | **Pass.** −23.0 dBFS |
+| D | Mozhi's own output never in the capture | **Pass.** Mozhi's CABLE tone −147.9 dBFS and headphone tone −146.0 dBFS (absent); call tone present. Control (capturing only Mozhi): CABLE tone −23.0, headphone tone −43.0 dBFS, as played |
+| Wired fallback | Session at 15%, then +16.5 dB | **Pass.** −39.5 dBFS ducked → −23.0 dBFS after gain (0.00 dB off) |
+| "Listening to" | A non-call app making sound is named | **Pass.** The stand-in (`pythonw`) was listed |
+
+**Device check.**
+- VB-CABLE has both ends present; the extra `CABLE In 16ch` device is ignored.
+- AirPods headphones show as `BTHENUM`, and the AirPods mic as `BTHHFENUM` (flagged as Bluetooth hands-free).
+- The 3.5 mm jack (`Headphones (Realtek(R) Audio)`) is a **separate endpoint** from the speakers on this laptop, so the wired fallback is not needed here. It is still built for laptops that share one endpoint.
+
+**Found during Phase 1.**
+- The Windows default *communications* mic was the AirPods headset mic. A call app left on "Default" would pick it and push the AirPods into hands-free mode. The setup guide must pick `CABLE Output` explicitly in each call app.
+- Re-scanning devices restarts PortAudio, which silently kills every open audio stream. Mozhi's streams register when they are created, and re-scans are skipped while any is open. A device change during a call is therefore handled by the device monitor (Phase 4), not by a re-scan.
+
+**Real call (Meet, Bluetooth/USB/wired headphones, WhatsApp):** run `call` and `whatsapp`; results go here.
+
+--- | --- | --- |
 | A | Laptop speakers muted at the device: does loopback still get full level? | **Pass.** −23.0 dBFS muted vs −23.0 dBFS unmuted |
 | B | Volume 0 instead of mute | **Pass.** −23.0 dBFS (usable backup) |
 | C | Translation plays in the headphones while speakers stay muted | **Not run yet.** Needs headphones |
@@ -543,7 +566,7 @@ Follows the PRD release plan, adjusted for the decisions above. Each phase ends 
 | --- | --- |
 | Exact Sarvam endpoints, language codes, voice IDs and streaming behaviour | Confirm once the API key exists; isolated in `mozhi/sarvam/` |
 | Whether STT-translate also returns the original-language text | If not, run a parallel caption-only STT call (4.1) |
-| WhatsApp Desktop device handling | Test in phase 4 (3.6) |
+| WhatsApp Desktop device handling | Test in Phase 1 (3.6) |
 | Exclude-mode loopback picks up other apps | Setup guidance + "Listening to" line now; include mode later |
 | Wired-jack users hear faint original audio | Accepted with a clear warning; recommend Bluetooth/USB |
 | Bluetooth headphone latency adds ~150–250 ms to what the host hears | Within budget; noted in the setup guide |

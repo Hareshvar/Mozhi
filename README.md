@@ -6,7 +6,7 @@ Live two-way voice translation for desktop calls between English, Tamil and Hind
 - How it's built: [Architecture.md](Architecture.md)
 - Build plan: [Implementation.md](Implementation.md)
 
-**Status:** Phase 0 (project setup). The app opens an empty window; translation arrives in later phases.
+**Status:** Phase 1 (audio routing proof). The app opens an empty window; translation arrives in later phases.
 
 ## Requirements
 
@@ -62,7 +62,8 @@ mozhi/
   app.py            entry point (python -m mozhi)
   config.py         paths and settings.json
   logging_setup.py  rotating log with API-key redaction
-  audio/            devices, process loopback (Phase 1 spike code kept here)
+  env.py            .env loader for development (API key, device names)
+  audio/            devices, sessions, mic, playback, process loopback, ring buffer, levels
   engine/           VAD, pipelines, routing, gating, call session
   sarvam/           Sarvam client
   features/         glossary, numbers, summary, cues
@@ -76,9 +77,13 @@ tests/              unit tests
 
 ## Routing tests (Phase 1)
 
+Device names are read from `.env` (`MOZHI_LAPTOP_SPEAKERS`, `MOZHI_MIC`, `MOZHI_HEADPHONES_*`).
+
 ```powershell
-python tools\routing_tests.py --list
-python tools\routing_tests.py --speaker "Realtek" --c "<headphones name>"
+python tools\routing_tests.py check       # device report (automatic)
+python tools\routing_tests.py synthetic   # A, B, D, wired fallback, "Listening to" with a test tone
+python tools\routing_tests.py call        # guided test on a real Google Meet call
+python tools\routing_tests.py whatsapp    # guided WhatsApp Desktop check
 ```
 
-Results are written as JSON to `logs/` in the repo (ignored by git).
+Mute, volume, app volumes and Windows default devices are always put back afterwards. Each run writes a JSON log to `logs/` in the repo (ignored by git).
