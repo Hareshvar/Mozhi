@@ -473,6 +473,27 @@ def measure_talk(seconds: float, prompt: str) -> tuple[float, np.ndarray]:
     return level, x
 
 
+def capture_with_meter(seconds: float, app: str) -> tuple[np.ndarray, dict[str, float]]:
+    """Loopback capture while also reading the app's own session meters (Windows'
+    per-app volume meter), so a silent capture can be told apart from a silent app.
+    Returns (mono audio, {endpoint name: loudest session peak in dBFS}).
+    """
+    ring = RingBuffer(int(SR * (seconds + 2)), channels=2)
+    peaks: dict[str, float] = {}
+    with ProcessLoopbackCapture(MY_PID, EXCLUDE, SR, 2, ring=ring):
+        time.sleep(0.4)
+        ring.clear()
+        end = time.time() + seconds
+        while time.time() < end:
+            for sess in ss.list_sessions():
+                if ss.call_app_of(sess) == app:
+                    peaks[sess.endpoint] = max(peaks.get(sess.endpoint, 0.0), sess.peak)
+            time.sleep(0.1)
+        data = ring.read()
+    x = data.mean(axis=1) if len(data) else np.zeros(0, np.float32)
+    return x, {k: r2(20 * math.log10(v)) if v > 0 else None for k, v in peaks.items()}
+
+
 def test_headphones(devs: Devices, kind: str, result: dict) -> None:
     name = devs.headphone_names.get(kind)
     key = f"C_{kind}"
@@ -794,18 +815,57 @@ WhatsApp Desktop check
         )
 
         dv.set_mute(devs.speakers.id, True)
-        level, _ = measure_talk(8, "\nIncoming: speakers muted.")
+        attempts = []
+        for attempt in range(1, 4):
+            pause(
+                "\nIncoming: speakers muted.\n"
+                "   Press Enter, then the person on the phone talks for 8 seconds..."
+            )
+            say("   Recording...")
+            x, meters = capture_with_meter(8, "WhatsApp")
+            level = active_dbfs(x, SR)
+            meter_db = max((v for v in meters.values() if v is not None), default=None)
+            say(f"   Mozhi's capture: {fmt(level)}")
+            say(
+                "   WhatsApp's own meter: "
+                + (
+                    ", ".join(
+                        f"{k}: {fmt(v) if v is not None else 'silent'}" for k, v in meters.items()
+                    )
+                    or "no WhatsApp audio session"
+                )
+            )
+            attempts.append({"capture_active_dbfs": r2(level), "whatsapp_meter_peak_dbfs": meters})
+            if level > PRESENT_DBFS:
+                break
+            if meter_db is not None and meter_db > PRESENT_DBFS:
+                say("   WhatsApp was making sound but Mozhi's capture was silent: a real problem.")
+                break
+            say("   Both silent: nobody seemed to be talking on the phone.")
+            if attempt == 3 or not ask_yes("   Try again?"):
+                break
         heard_room = ask_yes("   Did you hear the phone's voice from the laptop speakers?")
         in_pass = level > PRESENT_DBFS and not heard_room
-        result["incoming"] = {"active_dbfs": r2(level), "result": verdict(in_pass)}
-        say(f"   -> {verdict(in_pass)}")
+        if level <= PRESENT_DBFS and (meter_db is None or meter_db <= PRESENT_DBFS):
+            diagnosis = "no sound from WhatsApp (nobody talking?)"
+        elif level <= PRESENT_DBFS:
+            diagnosis = "WhatsApp made sound but the capture missed it"
+        else:
+            diagnosis = "captured"
+        result["incoming"] = {
+            "attempts": attempts,
+            "heard_from_speakers_while_muted": heard_room,
+            "diagnosis": diagnosis,
+            "result": verdict(in_pass),
+        }
+        say(f"   -> {verdict(in_pass)} ({diagnosis})")
 
         if headphones:
             audio, sr = speech(LINE_HEADPHONES)
             pause(f"\nMozhi -> headphones ('{headphones.name}'). Put them on, press Enter...")
             play_clip(headphones.name, audio * 0.5, sr)
             hp = ask_yes("   Heard it in the headphones (and not from the speakers)?")
-            result["headphones"] = {"device": headphones.name, "result": verdict(hp)}
+            result["headphone_check"] = {"device": headphones.name, "result": verdict(hp)}
 
         audio, sr = speech(LINE_OUTGOING)
         pause("\nOutgoing: hold the phone to your ear, press Enter...")
@@ -813,7 +873,9 @@ WhatsApp Desktop check
         out_ok = ask_yes("   Did the phone play the sentence clearly?")
         result["outgoing"] = {"result": verdict(out_ok)}
 
-        works = in_pass and out_ok and result.get("headphones", {}).get("result", "PASS") == "PASS"
+        works = (
+            in_pass and out_ok and result.get("headphone_check", {}).get("result", "PASS") == "PASS"
+        )
         result["result"] = verdict(works)
         say(f"\nWhatsApp ({result['setup']}): {verdict(works)}")
     finally:
