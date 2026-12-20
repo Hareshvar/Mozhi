@@ -52,6 +52,8 @@ class PlaybackStream:
         self.underruns = 0
         # perf_counter() of the last change from silence to sound, for latency logs
         self.play_start_time = 0.0
+        # perf_counter() of the last block that held sound (the echo gate's tail starts here)
+        self.last_sound_time = 0.0
         self._playing = False
         self._idle = threading.Event()
         self._idle.set()
@@ -76,8 +78,11 @@ class PlaybackStream:
         n = len(block)
         outdata[:n] = block  # mono column broadcasts to every channel
         outdata[n:] = 0
-        if n and not self._playing:
-            self.play_start_time = time.perf_counter()
+        if n:
+            now = time.perf_counter()
+            self.last_sound_time = now
+            if not self._playing:
+                self.play_start_time = now
         self._playing = n == frames
         if n < frames:
             self._idle.set()

@@ -33,13 +33,28 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
 
-from mozhi.audio.resample import float_to_pcm16  # noqa: E402
+from mozhi.audio.resample import float_to_pcm16, pcm16_to_float  # noqa: E402
 from mozhi.engine.pipeline import Pipeline, RingSource, summarize, turn_record  # noqa: E402
 from mozhi.engine.routing import LANGUAGE_NAMES, Direction  # noqa: E402
 from mozhi.env import load_env  # noqa: E402
 from mozhi.logging_setup import setup_logging  # noqa: E402
 from mozhi.sarvam.client import TTS_RATE, SarvamClient  # noqa: E402
 from mozhi.secrets import load_api_key  # noqa: E402
+
+# Spoken by Sarvam's voice when the offline source is Tamil or Hindi
+OTHER_SENTENCES = {
+    "ta": [
+        "வணக்கம் சார், நான் site-ல இருந்து பேசறேன்.",
+        "இன்னைக்கு 450 boxes வந்துச்சு, ஆனா 30 boxes damage ஆயிருக்கு.",
+        "நாளைக்கு காலைல பத்து மணிக்கு truck அனுப்ப முடியுமா?",
+    ],
+    "hi": [
+        "नमस्ते सर, मैं गोदाम से बोल रहा हूँ।",
+        "आज 450 डिब्बे आए, लेकिन 30 डिब्बे टूटे हुए हैं।",
+        "क्या आप कल सुबह दस बजे ट्रक भेज सकते हैं?",
+    ],
+}
+SPEAKER_VOICE = "aravind_ta_ads"  # a different voice from the translation's, to tell them apart
 
 SENTENCES = [
     "Good morning. Thanks for taking the call.",
@@ -115,6 +130,8 @@ def printer(kind: str, data: dict) -> None:
         print(f"\n[turn {data['turn']}] listening...")
     elif kind == "speech_end":
         print(f"[turn {data['turn']}] speech ended ({data['reason']})")
+    elif kind == "source_text":
+        print(f"[turn {data['turn']}]   heard (full): {data['source']}")
     elif kind == "text":
         print(f"[turn {data['turn']}]   heard: {data['source']}")
         print(f"[turn {data['turn']}]   says : {data['target']}")
@@ -192,27 +209,45 @@ def print_summary(pipeline: Pipeline, client: SarvamClient, log_path: Path) -> N
 
 
 async def run_offline(args, direction: Direction, key: str) -> None:
-    from routing_tests import speech  # Windows SAPI voice, rendered to memory
-
-    sentences = args.say or SENTENCES
-    if direction.source != "en" and not args.say:
-        sys.exit("Offline mode speaks with the Windows English voice; use --from en")
-    parts, sr = [], 48000
-    gap = np.zeros(int(sr * 1.5), np.float32)
-    for s in sentences:
-        a, sr = speech(s)
-        parts += [a.astype(np.float32), gap]
-    audio = np.concatenate([np.zeros(sr // 2, np.float32), *parts])
-    seconds = len(audio) / sr
-    print(f"Speaking {len(sentences)} sentence(s), {seconds:.1f} s, {direction.describe()}")
-
     sink = MemorySink()
     async with SarvamClient(key) as client:
         await client.warm_up()
+        if direction.source == "en":
+            from routing_tests import speech  # Windows SAPI voice, rendered to memory
+
+            speak = speech
+            sentences = args.say or SENTENCES
+        else:
+            # Tamil or Hindi speech from Sarvam's voice, rendered to memory
+            async def speak_async(text: str) -> tuple[np.ndarray, int]:
+                chunks = [
+                    c async for c in client.tts_stream(text, direction.source, SPEAKER_VOICE, 24000)
+                ]
+                return pcm16_to_float(b"".join(chunks)), 24000
+
+            rendered = {}
+            sentences = args.say or OTHER_SENTENCES[direction.source]
+            for s in sentences:
+                rendered[s] = await speak_async(s)
+            speak = rendered.__getitem__
+        parts, sr = [], 48000
+        for s in sentences:
+            a, sr = speak(s)
+            parts += [a.astype(np.float32), np.zeros(int(sr * 1.5), np.float32)]
+        audio = np.concatenate([np.zeros(sr // 2, np.float32), *parts])
+        seconds = len(audio) / sr
+        print(f"Speaking {len(sentences)} sentence(s), {seconds:.1f} s, {direction.describe()}")
+
         source = ArraySource(audio, sr)
         run_log = RunLog("offline", args)
         pipeline = Pipeline(
-            direction, client, source, [sink], voice=args.voice, on_event=run_log.on_event
+            direction,
+            client,
+            source,
+            [sink],
+            voice=args.voice,
+            on_event=run_log.on_event,
+            caption_stt=args.captions,
         )
         run_log.pipeline, run_log.client = pipeline, client
         task = asyncio.create_task(pipeline.run())
@@ -285,6 +320,9 @@ def main() -> None:
     p.add_argument("--voice", help="Bulbul voice (default per language)")
     p.add_argument("--say", action="append", help="offline: sentence to speak (repeatable)")
     p.add_argument("--save", help="offline: write the translation to this wav file")
+    p.add_argument(
+        "--captions", action="store_true", help="also transcribe the source (translate mode)"
+    )
     p.add_argument(
         "--play", help="offline: play the translation on headphones (bluetooth/usb/wired or a name)"
     )

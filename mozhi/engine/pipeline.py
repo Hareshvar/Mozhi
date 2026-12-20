@@ -7,6 +7,14 @@ always played in the order they were spoken.
 
 Every turn records timestamps (perf_counter seconds) so the PRD's
 "voice starts within 3 s" metric can be measured.
+
+Phase 3 additions, used by the incoming direction:
+- `caption_stt`: in translate mode Sarvam's final is English only, so a second,
+  caption-only session transcribes the source language for captions and the
+  transcript. The voice never waits for it.
+- `max_backlog_s`: if speech waiting to be spoken passes this, the oldest
+  waiting turn is skipped and marked "[missed speech]" instead of played late.
+- `turn_filter`: may drop a turn before it is spoken (the echo text check).
 """
 
 from __future__ import annotations
@@ -16,6 +24,7 @@ import contextlib
 import itertools
 import logging
 import time
+from collections import deque
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from typing import Protocol
@@ -31,6 +40,8 @@ log = logging.getLogger(__name__)
 
 POLL_S = 0.02
 STOP_GRACE_S = 3.0  # on stop, how long to let the turn in progress finish speaking
+CAPTION_WAIT_S = 3.0  # how long a finished turn waits for its caption text
+MISSED_SPEECH = "[missed speech]"
 
 
 class AudioSource(Protocol):
@@ -65,6 +76,7 @@ class RingSource:
 class Turn:
     index: int
     direction: str
+    wall_start: float = 0.0  # time.time() at speech start, for captions and the transcript
     t_speech_start: float = 0.0  # VAD confirmed speech
     t_last_voice: float = 0.0  # last voiced audio (VAD end minus the quiet it waited for)
     t_vad_end: float = 0.0
@@ -79,6 +91,7 @@ class Turn:
     source_text: str = ""
     target_text: str = ""
     error: str = ""
+    dropped: str = ""  # why the turn was not spoken: "echo" or "missed"
     tts_seconds: float = 0.0
 
     def ms(self, a: str, b: str) -> int | None:
@@ -102,6 +115,8 @@ class Turn:
             "target_text": self.target_text,
             "tts_s": round(self.tts_seconds, 2),
             "error": self.error,
+            "dropped": self.dropped,
+            "wall_start": round(self.wall_start, 3),
         }
 
 
@@ -111,6 +126,7 @@ class _ActiveTurn:
     audio: asyncio.Queue  # pcm16 bytes, None at the end
     text_ready: asyncio.Future
     task: asyncio.Task | None = None
+    caption_task: asyncio.Task | None = None
     partials: list[str] = field(default_factory=list)
 
 
@@ -127,6 +143,9 @@ class Pipeline:
         on_event: Callable[[str, dict], None] | None = None,
         segmenter: SegmenterConfig | None = None,
         translate_mode: str = "modern-colloquial",
+        caption_stt: bool = False,
+        max_backlog_s: float | None = None,
+        turn_filter: Callable[[Turn], str | None] | None = None,
     ):
         self.direction = direction
         self.client = client
@@ -134,6 +153,10 @@ class Pipeline:
         self.sinks = sinks
         self.voice = voice
         self.translate_mode = translate_mode
+        self.caption_stt = caption_stt and direction.stt_mode == "translate"
+        self.max_backlog_s = max_backlog_s
+        self.turn_filter = turn_filter
+        self.catching_up = False
         self._on_event = on_event or (lambda kind, data: None)
         self._detector = VoiceDetector(segmenter)
         self._resampler = StreamResampler(source.samplerate, SAMPLE_RATE)
@@ -141,7 +164,7 @@ class Pipeline:
         self._stop = asyncio.Event()
         self._counter = itertools.count(1)
         self._current: _ActiveTurn | None = None
-        self._unplayed = 0  # turns started but not yet spoken (or dropped)
+        self._pending: deque[_ActiveTurn] = deque()  # started, not yet spoken or dropped
         self._recognisers: set[asyncio.Task] = set()
         self.turns: list[Turn] = []
         self.fatal: SarvamError | None = None
@@ -176,9 +199,11 @@ class Pipeline:
                 self._end_turn("stopped", 0.0)
             self._play_queue.put_nowait(None)
             await asyncio.wait({player}, timeout=STOP_GRACE_S)
-            for task in (player, *self._recognisers):
+            tasks = [player, *self._recognisers]
+            tasks += [a.caption_task for a in self._pending if a.caption_task]
+            for task in tasks:
                 task.cancel()
-            for task in (player, *self._recognisers):
+            for task in tasks:
                 with contextlib.suppress(asyncio.CancelledError, Exception):
                     await task
 
@@ -186,7 +211,7 @@ class Pipeline:
         """Wait until every turn so far has been played (for offline tests)."""
         deadline = time.perf_counter() + timeout
         while time.perf_counter() < deadline:
-            if self._current is None and self._unplayed == 0:
+            if self._current is None and not self._pending:
                 return
             await asyncio.sleep(0.05)
 
@@ -205,7 +230,12 @@ class Pipeline:
                 self._end_turn(event.reason, event.trailing_silence_s, now)
 
     def _start_turn(self, preroll: np.ndarray, now: float) -> None:
-        turn = Turn(index=next(self._counter), direction=self.label, t_speech_start=now)
+        turn = Turn(
+            index=next(self._counter),
+            direction=self.label,
+            wall_start=time.time(),
+            t_speech_start=now,
+        )
         turn.speech_seconds = len(preroll) / SAMPLE_RATE
         active = _ActiveTurn(turn, asyncio.Queue(), asyncio.get_running_loop().create_future())
         active.audio.put_nowait(float_to_pcm16(preroll))
@@ -214,7 +244,7 @@ class Pipeline:
         active.task.add_done_callback(self._recognisers.discard)
         self._current = active
         self.turns.append(turn)
-        self._unplayed += 1
+        self._pending.append(active)
         self._play_queue.put_nowait(active)
         self._emit("speech_start", turn=turn.index)
 
@@ -239,17 +269,38 @@ class Pipeline:
             self._emit("partial", turn=turn.index, text=text)
 
         session = self.client.stt_session(d.source, d.stt_mode, on_partial)
+        caption = self.client.stt_session(d.source, "transcribe") if self.caption_stt else None
         try:
-            await session.open()
+            if caption is not None:
+                opened = await asyncio.gather(
+                    session.open(), caption.open(), return_exceptions=True
+                )
+                if isinstance(opened[0], BaseException):
+                    raise opened[0]
+                if isinstance(opened[1], BaseException):
+                    log.warning("caption STT unavailable for turn %d: %s", turn.index, opened[1])
+                    caption = None
+            else:
+                await session.open()
             turn.t_stt_connected = time.perf_counter()
             await session.speech_start()
+            if caption is not None:
+                caption = await self._safe_caption(caption, caption.speech_start())
             while (pcm := await active.audio.get()) is not None:
                 await session.send_audio(pcm)
+                if caption is not None:
+                    caption = await self._safe_caption(caption, caption.send_audio(pcm))
+            if caption is not None:
+                # Runs alongside; the voice never waits for the caption text.
+                active.caption_task = asyncio.create_task(self._caption_final(active, caption))
+                caption = None
             final = (await session.finish()).strip()
             turn.t_stt_final = time.perf_counter()
             if d.stt_mode == "translate":
-                # The final is already English; the source-language words come from the partials.
-                turn.source_text = session.last_partial or ""
+                # The final is already English; the source-language words come from the
+                # partials until the caption session (if any) gives the full sentence.
+                if not turn.source_text:
+                    turn.source_text = session.last_partial or ""
                 turn.target_text = final
                 turn.t_translated = turn.t_stt_final
             else:
@@ -271,6 +322,30 @@ class Pipeline:
             while not active.audio.empty():
                 active.audio.get_nowait()
             await session.close()
+            if caption is not None:
+                await caption.close()
+
+    async def _safe_caption(self, caption, op):
+        """Run one caption-session step; on failure drop the caption session, not the turn."""
+        try:
+            await op
+            return caption
+        except Exception as exc:  # noqa: BLE001
+            log.warning("caption STT failed: %s", exc)
+            await caption.close()
+            return None
+
+    async def _caption_final(self, active: _ActiveTurn, caption) -> None:
+        turn = active.turn
+        try:
+            text = (await caption.finish()).strip()
+            if text:
+                turn.source_text = text
+                self._emit("source_text", turn=turn.index, source=text)
+        except Exception as exc:  # noqa: BLE001 - captions are best effort
+            log.warning("caption STT final failed for turn %d: %s", turn.index, exc)
+        finally:
+            await caption.close()
 
     def _fail(self, active: _ActiveTurn, exc: SarvamError) -> None:
         # Release the turn first, so nothing below can leave the player waiting on it.
@@ -286,17 +361,55 @@ class Pipeline:
 
     # ---- speak, strictly in turn order ----
 
+    def _backlog_seconds(self) -> float:
+        """Speech waiting to be spoken: pending turns plus audio still queued to play."""
+        return sum(a.turn.speech_seconds for a in self._pending) + self.sinks[0].queued_seconds()
+
+    def _too_far_behind(self) -> bool:
+        """Over the cap, counting audio still queued to play and all speech waiting.
+
+        A lone turn with nothing queued ahead of it is never skipped, however long.
+        """
+        if self.max_backlog_s is None:
+            return False
+        if self.sinks[0].queued_seconds() <= 0 and len(self._pending) <= 1:
+            return False
+        return self._backlog_seconds() > self.max_backlog_s
+
+    def _set_catching_up(self, value: bool) -> None:
+        if value != self.catching_up:
+            self.catching_up = value
+            self._emit("catching_up", active=value)
+
     async def _player(self) -> None:
         while (active := await self._play_queue.get()) is not None:
-            text = await active.text_ready
             turn = active.turn
+            text = await active.text_ready
+            if self._too_far_behind():
+                # Skip the oldest turn rather than play it very late.
+                # Its words still reach the captions and transcript.
+                turn.dropped = "missed"
+                self._emit("missed", turn=turn.index)
+            self._set_catching_up(len(self._pending) > 1)
+            if text and not turn.dropped and self.turn_filter is not None:
+                reason = self.turn_filter(turn)
+                if reason:
+                    turn.dropped = reason
+                    self._emit("dropped", turn=turn.index, reason=reason, text=text)
             try:
-                if text:
+                if text and not turn.dropped:
                     await self._speak(turn, text)
             except SarvamError as exc:
                 self._fail(active, exc)
             finally:
-                self._unplayed -= 1
+                if active.caption_task is not None:
+                    with contextlib.suppress(Exception):
+                        await asyncio.wait_for(asyncio.shield(active.caption_task), CAPTION_WAIT_S)
+                if self._pending and self._pending[0] is active:
+                    self._pending.popleft()
+                elif active in self._pending:
+                    self._pending.remove(active)
+                self._set_catching_up(len(self._pending) > 1)
             self._emit("turn_done", **turn.metrics())
             log.info("turn %s", turn.metrics())
 

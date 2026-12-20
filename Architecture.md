@@ -209,6 +209,8 @@ Hindi ↔ Tamil uses Sarvam Translate directly, with no English in the middle.
 
 Even when STT-translate is used, the original-language text is still needed for captions and the transcript. If the one-step mode does not return it, a plain STT call runs in parallel on the same audio. It feeds only the captions, so it does not add to the delay of the voice.
 
+**Built (Phase 3):** translate mode's final is English only, and its partials can miss the last words, so the parallel caption-only STT call is on by default for directions into English. It adds ₹0.49 per minute of the other person's speech. Offline, the caption gave the full sentence with punctuation ("இன்னைக்கு 450 பாக்ஸஸ் வந்துச்சு. ஆனா 30 பாக்ஸஸ் டேமேஜ் ஆயிருக்கு.") and the voice never waited for it.
+
 ### 4.2 Sarvam services
 
 | Step | Service | Notes |
@@ -283,9 +285,15 @@ Every turn logs timestamps (speech end, STT final, translate done, TTS first byt
 | **Ignore incoming capture while Mozhi plays Tamil/Hindi (or any outgoing voice) into the call, plus a ~1 s tail** | If the other person is on speakerphone, Mozhi's voice can leak into their mic and come back through the call. Without the gate, Mozhi would translate its own translation. The tail covers network delay. |
 | **Queue, don't drop, incoming speech while English plays in the headphones** | The other person may keep talking. Their words are kept and translated in order. |
 | **Queue cap: ~30 s of speech** | If the queue backs up, the UI shows "Catching up…". Above the cap, the oldest *untranslated audio* is summarised as "[missed speech]" in the captions rather than played very late. |
-| **Pause button (F9)** | Stops sending translated audio into the call. The host can talk to someone in the room without it reaching the call. |
+| **Echo text check (backup)** | An incoming sentence whose translation nearly repeats something the host said in the last 10 s is dropped, not played. Catches echo that arrives after the gate's tail. |
+| **Pause button (F9)** | Stops listening, drops anything queued, and sends nothing into the call (Phase 4). The host can talk to someone in the room without it reaching the call. |
 
 There is no gate needed for Mozhi's own English playback: process loopback already excludes Mozhi's output (test D).
+
+**How it is built (Phase 3, `engine/gating.py`):**
+- **Gate:** while the outgoing voice has audio queued for `CABLE Input`, or played sound in the last 1 s, the incoming capture is replaced with silence. VAD hears a pause, so an incoming turn in progress simply ends.
+- **Echo text check, measured with real Sarvam round trips** (Mozhi's Tamil sent back through STT-translate): echoed sentences scored 0.57–1.00 word similarity with what the host said, and unrelated sentences at most 0.27. But a real reply that repeats the host ("Can you send the truck at 10 AM tomorrow morning?" after "Okay, send the truck at ten tomorrow morning") scored 0.67. Dropping a real reply loses information; a missed echo only replays the host's own words in their headphones (no loop, as the English never goes into the call). So the threshold is **0.8**: near-word-for-word echoes only.
+- **Queue cap:** when a turn is ready to speak, if the audio still queued plus all speech waiting is over 30 s, that turn is skipped and marked "[missed speech]" (its words stay in the captions and transcript). A lone turn with nothing queued ahead is never skipped, however long. "Catching up…" shows while more than one turn is waiting.
 
 ### 5.3 Per-direction state machine
 
@@ -603,7 +611,7 @@ Follows the PRD release plan, adjusted for the decisions above. Each phase ends 
 | Item | Plan |
 | --- | --- |
 | Exact Sarvam endpoints, language codes, voice IDs and streaming behaviour | Confirm once the API key exists; isolated in `mozhi/sarvam/` |
-| Whether STT-translate also returns the original-language text | If not, run a parallel caption-only STT call (4.1) |
+| Whether STT-translate also returns the original-language text | Resolved: it doesn't (final is English only). The parallel caption-only STT call is built (4.1) |
 | WhatsApp Desktop | Set aside: process loopback cannot capture its call audio (3.6). Endpoint loopback of the laptop speakers works and is the route if it returns |
 | Zoom or Teams may bypass process loopback like WhatsApp | Checked in Phase 4 with the session meter vs capture comparison; fall back to endpoint loopback of the laptop speakers (3.6) |
 | Exclude-mode loopback picks up other apps | Setup guidance + "Listening to" line now; include mode later |

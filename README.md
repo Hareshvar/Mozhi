@@ -6,7 +6,7 @@ Live two-way voice translation for desktop calls between English, Tamil and Hind
 - How it's built: [Architecture.md](Architecture.md)
 - Build plan: [Implementation.md](Implementation.md)
 
-**Status:** Phase 2 (outgoing translation). English speech is translated to Tamil and played into the call from the terminal tool below; the app window is still empty.
+**Status:** Phase 3 (two-way calls). A full two-way call runs from the terminal tool below, with captions for both sides and a saved transcript; the app window is still empty.
 
 ## Requirements
 
@@ -72,6 +72,7 @@ mozhi/
 tools/
   routing_tests.py  audio routing tests A–D
   run_pipeline.py   run one translation direction and print each turn's timings
+  run_call.py       a full two-way call with captions (Phase 3)
   tone_source.py    stand-in "call app" for the routing tests
 tests/              unit tests
 ```
@@ -104,3 +105,15 @@ python tools\run_pipeline.py live --from en --to ta --monitor bluetooth
 ```
 
 Each turn prints what was heard, the translation, and how long after you stopped speaking the voice started (split into VAD wait, speech-to-text, translate and TTS). A summary and `logs/pipeline_<mode>_<time>.json` follow; the log holds texts and timings, never audio.
+
+Offline also works the other way: `--from ta --to en --captions` has Sarvam's voice speak Tamil into the pipeline.
+
+## Two-way call (Phase 3)
+
+In Meet: microphone = **CABLE Output**, speaker = the **laptop speakers**; mute the laptop speakers in Windows (not in Meet). Wear the headphones.
+
+```powershell
+python tools\run_call.py --you en --them ta --headphones bluetooth
+```
+
+Captions for both sides print as the call goes; Ctrl+C ends it. The transcript (`transcript.md`) and `metrics.json` are saved in `%APPDATA%\Mozhi\calls\<date_time>\`. Options: `--no-captions` skips the extra caption speech-to-text for the other side, `--no-echo-check` turns off the echo text check.

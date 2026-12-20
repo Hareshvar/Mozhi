@@ -231,6 +231,8 @@ Every PRD requirement, plus the ones added in Architecture.md, and the phase tha
 
 **Budget:** about ₹40–60.
 
+**Progress (20 Dec 2026):** tasks 1–7 built. `tools/run_call.py` is the debug view (captions for both sides). Offline Tamil → English: voice in 1.2–1.8 s, numbers right, caption STT gives the full Tamil sentence. The echo text check's threshold was set from real round trips (Architecture.md §5.2). Device smoke test: all streams open and close cleanly, the same-endpoint (wired) case is detected, and a turn in flight at End still reaches the transcript. **Still to do:** the live Meet tests with a Tamil speaker (echo, talk-over, 5-minute call), plus the Phase 2 leftovers (10 paused English turns, listener feedback).
+
 ---
 
 ## Phase 4 — All language pairs, reliability and core UI (1.5 weeks)

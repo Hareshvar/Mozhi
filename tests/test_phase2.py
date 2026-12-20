@@ -297,6 +297,7 @@ class FakeClient:
     def __init__(self, stt_delays):
         self.stt_delays = list(stt_delays)
         self.spoken: list[str] = []
+        self.usage = sc.Usage()
 
     def stt_session(self, lang, mode, on_partial=None):
         return FakeSession(lang, mode, on_partial, self.stt_delays.pop(0))
