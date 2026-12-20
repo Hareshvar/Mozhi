@@ -231,6 +231,11 @@ Every PRD requirement, plus the ones added in Architecture.md, and the phase tha
 
 **Budget:** about ₹40–60.
 
+**Live calls (20 Dec 2026),** English ↔ Tamil on Meet, the friend on a phone:
+- **21:54 (2 min):** worked both ways. The friend: "கேட்குது, தமிழ்ல நல்லா கேட்குது" (it's audible, well in Tamil). Outgoing 12/14 turns within 3 s (median 2.0 s); incoming 9/9 (median 1.2 s). Both misses were waits behind the host's previous longer turn.
+- **22:07 (2.5 min), friend on speakerphone:** no echo got through (0 echo turns). But while the host talked continuously, the gate silenced the incoming side for 80 s, and the friend's words were lost until the host paused. Led to the echo-aware gate (Phase 4, item 9a). With pauses, incoming 7/9 within 3 s and turns queued in order.
+- **Setup findings:** Meet's mic and speaker were swapped in the first call, and Meet's own mute was on in another. Both are now in the Phase 4 pre-call check (Architecture.md §8) and setup guide. Without Mozhi running, neither side hears the other.
+
 **Progress (20 Dec 2026):** tasks 1–7 built. `tools/run_call.py` is the debug view (captions for both sides). Offline Tamil → English: voice in 1.2–1.8 s, numbers right, caption STT gives the full Tamil sentence. The echo text check's threshold was set from real round trips (Architecture.md §5.2). Device smoke test: all streams open and close cleanly, the same-endpoint (wired) case is detected, and a turn in flight at End still reaches the transcript. **Still to do:** the live Meet tests with a Tamil speaker (echo, talk-over, 5-minute call), plus the Phase 2 leftovers (10 paused English turns, listener feedback).
 
 ---
@@ -255,6 +260,13 @@ Every PRD requirement, plus the ones added in Architecture.md, and the phase tha
 7. **Pre-call check** (Architecture.md §8): every pass, warn and block rule.
 8. **"Listening to" scan** every second during calls.
 9. **Pause** (F9): stops listening to the host's mic (no STT, no cost), drops any translation still queued, and sends nothing into the call. Resuming never plays anything said while paused. (Phase 2 live test: the call app's own mute doesn't stop Mozhi, see Edge-cases APP-04.)
+9a. **Echo-aware gate** (replaces the always-on gate; found in the Phase 3 calls, Architecture.md §5.2). Today the incoming capture is silenced whenever the outgoing voice plays, plus 1 s, so the other person's words are lost if they talk over the translation (80 s gated in a 2.5-minute call). New logic:
+   - **Default: no gate.** Incoming speech is always processed, relying on the call app's echo cancellation on the far side.
+   - **Echo detection:** while each outgoing turn plays, compare the loudness envelope of the incoming capture with the envelope of what Mozhi sent, at 0.2–1.5 s delays. If they move together, there is echo.
+   - **Echo found:** switch the gate on for the outgoing playback plus 1 s (the current behaviour), and show "Echo from their side: ask them to lower the speaker volume or use earphones". Switch it off again after a few clean turns.
+   - **Overlapping turns:** an incoming turn that overlaps outgoing playback gets a stricter echo text check (0.6 instead of 0.8). Turns after playback keep 0.8, so real replies that repeat the host are kept.
+   - **Nothing silent:** turns dropped as echo still show in captions and the transcript as "(not played: echo)", and are counted in the metrics.
+   - **Tests:** unit tests on synthetic echo (delayed, filtered copies of the outgoing audio) and no-echo speech. A live call with the far side on speakerphone, talking over the translation, to tune the detection threshold.
 
 ### 4c. Core UI (pywebview, local HTML/CSS/JS)
 
