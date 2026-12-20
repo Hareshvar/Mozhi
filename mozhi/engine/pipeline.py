@@ -15,6 +15,16 @@ Phase 3 additions, used by the incoming direction:
 - `max_backlog_s`: if speech waiting to be spoken passes this, the oldest
   waiting turn is skipped and marked "[missed speech]" instead of played late.
 - `turn_filter`: may drop a turn before it is spoken (the echo text check).
+
+Phase 4 additions (Architecture.md §5.2, §7):
+- **Modes.** "translating" (normal), "paused" and "passthrough". Leaving
+  "translating" drops every turn not yet spoken, stops any voice still playing
+  and closes their STT sockets, so nothing said before or during a pause is
+  ever played later. While paused the source is read and thrown away (no STT,
+  no cost). In pass-through (Sarvam unreachable) the source audio goes straight
+  to the sinks, so the call is never silent.
+- `stalled()`: a turn that ended but has no STT final after 2 s. The session
+  uses it, with retryable errors, to decide the service is offline.
 """
 
 from __future__ import annotations
@@ -42,6 +52,13 @@ POLL_S = 0.02
 STOP_GRACE_S = 3.0  # on stop, how long to let the turn in progress finish speaking
 CAPTION_WAIT_S = 3.0  # how long a finished turn waits for its caption text
 MISSED_SPEECH = "[missed speech]"
+STALL_S = 2.0  # no STT final this long after the end of speech: offline (Architecture.md §7)
+CONNECT_STALL_S = 3.0  # STT socket still not open this long after speech started
+PASSTHROUGH_MAX_LAG_S = 0.4  # pass-through drops queued audio beyond this, to stay live
+
+TRANSLATING, PAUSED, PASSTHROUGH = "translating", "paused", "passthrough"
+MODE_DROP_REASON = {PAUSED: "paused", PASSTHROUGH: "offline"}
+ABORTED = set(MODE_DROP_REASON.values())
 
 
 class AudioSource(Protocol):
@@ -59,6 +76,8 @@ class AudioSink(Protocol):
     def enqueue(self, audio: np.ndarray) -> None: ...
 
     def queued_seconds(self) -> float: ...
+
+    def clear(self) -> None: ...
 
 
 class RingSource:
@@ -91,7 +110,8 @@ class Turn:
     source_text: str = ""
     target_text: str = ""
     error: str = ""
-    dropped: str = ""  # why the turn was not spoken: "echo" or "missed"
+    dropped: str = ""  # why the turn was not spoken: echo, missed, paused, offline
+    overlapped: bool = False  # heard while Mozhi's outgoing voice was playing (set by the session)
     tts_seconds: float = 0.0
 
     def ms(self, a: str, b: str) -> int | None:
@@ -116,6 +136,7 @@ class Turn:
             "tts_s": round(self.tts_seconds, 2),
             "error": self.error,
             "dropped": self.dropped,
+            "overlapped": self.overlapped,
             "wall_start": round(self.wall_start, 3),
         }
 
@@ -168,6 +189,8 @@ class Pipeline:
         self._recognisers: set[asyncio.Task] = set()
         self.turns: list[Turn] = []
         self.fatal: SarvamError | None = None
+        self._mode = TRANSLATING
+        self._pt_resampler: StreamResampler | None = None
         for sink in sinks:
             if sink.samplerate != TTS_RATE:
                 raise ValueError(f"sinks must run at {TTS_RATE} Hz (TTS rate)")
@@ -178,6 +201,72 @@ class Pipeline:
 
     def stop(self) -> None:
         self._stop.set()
+
+    # ---- modes: translating, paused, pass-through ----
+
+    @property
+    def mode(self) -> str:
+        return self._mode
+
+    def set_mode(self, mode: str) -> None:
+        """Switch mode; call from the event loop's thread."""
+        if mode not in (TRANSLATING, PAUSED, PASSTHROUGH):
+            raise ValueError(mode)
+        if mode == self._mode:
+            return
+        previous, self._mode = self._mode, mode
+        if previous == TRANSLATING:
+            self._abort_all(MODE_DROP_REASON[mode])
+        # Start clean: no half-heard sentence carries across a mode change.
+        self._detector.reset()
+        self._resampler = StreamResampler(self.source.samplerate, SAMPLE_RATE)
+        self._pt_resampler = (
+            StreamResampler(self.source.samplerate, TTS_RATE) if mode == PASSTHROUGH else None
+        )
+        log.info("%s: %s -> %s", self.label, previous, mode)
+        self._emit("mode", mode=mode, previous=previous)
+
+    def _abort_all(self, reason: str) -> None:
+        """Drop every turn not yet spoken, and silence what is playing now."""
+        if self._current is not None:
+            self._current.audio.put_nowait(None)
+            self._current = None
+        for active in list(self._pending):
+            if not active.turn.dropped:
+                active.turn.dropped = reason
+            if not active.text_ready.done():
+                active.text_ready.set_result("")
+            for task in (active.task, active.caption_task):
+                if task is not None and not task.done():
+                    task.cancel()
+        for sink in self.sinks:
+            sink.clear()
+        self._set_catching_up(False)
+
+    def _pass_through(self, block: np.ndarray) -> None:
+        assert self._pt_resampler is not None
+        audio = self._pt_resampler.process(block)
+        if not audio.size:
+            return
+        for sink in self.sinks:
+            if sink.queued_seconds() > PASSTHROUGH_MAX_LAG_S:
+                sink.clear()  # stay live rather than drift behind
+            sink.enqueue(audio)
+
+    def stalled(self, now: float | None = None) -> str:
+        """Why the service looks stuck ("" if it doesn't): Architecture.md §7."""
+        if self._mode != TRANSLATING:
+            return ""
+        now = now or time.perf_counter()
+        for active in self._pending:
+            t = active.turn
+            if t.error or t.dropped or active.text_ready.done():
+                continue
+            if t.t_vad_end and not t.t_stt_final and now - t.t_vad_end > STALL_S:
+                return f"no transcript {now - t.t_vad_end:.1f} s after turn {t.index} ended"
+            if not t.t_stt_connected and now - t.t_speech_start > CONNECT_STALL_S:
+                return f"speech-to-text not connected after {now - t.t_speech_start:.1f} s"
+        return ""
 
     def _emit(self, kind: str, **data) -> None:
         try:
@@ -191,7 +280,11 @@ class Pipeline:
             while not self._stop.is_set():
                 block = self.source.read()
                 if block.size:
-                    self._handle_audio(block)
+                    if self._mode == TRANSLATING:
+                        self._handle_audio(block)
+                    elif self._mode == PASSTHROUGH:
+                        self._pass_through(block)
+                    # PAUSED: read and thrown away (no STT, nothing sent)
                 await asyncio.sleep(POLL_S)
         finally:
             # Let the turn in progress finish, but never hang on the way out.
@@ -316,7 +409,7 @@ class Pipeline:
             self._fail(active, exc)
         except Exception as exc:  # noqa: BLE001 - one bad turn must not end the call
             log.exception("turn %d failed", turn.index)
-            self._fail(active, SarvamError(repr(exc)))
+            self._fail(active, SarvamError(repr(exc), retryable=_is_network_error(exc)))
         finally:
             # Drain audio that arrived after a failure so the queue doesn't grow.
             while not active.audio.empty():
@@ -357,7 +450,9 @@ class Pipeline:
             self.fatal = exc
             self.stop()
             self._emit("fatal", error=str(exc), error_type=type(exc).__name__)
-        self._emit("turn_failed", turn=active.turn.index, error=str(exc))
+        self._emit(
+            "turn_failed", turn=active.turn.index, error=str(exc), retryable=bool(exc.retryable)
+        )
 
     # ---- speak, strictly in turn order ----
 
@@ -385,7 +480,7 @@ class Pipeline:
         while (active := await self._play_queue.get()) is not None:
             turn = active.turn
             text = await active.text_ready
-            if self._too_far_behind():
+            if not turn.dropped and self._too_far_behind():
                 # Skip the oldest turn rather than play it very late.
                 # Its words still reach the captions and transcript.
                 turn.dropped = "missed"
@@ -402,7 +497,7 @@ class Pipeline:
             except SarvamError as exc:
                 self._fail(active, exc)
             finally:
-                if active.caption_task is not None:
+                if active.caption_task is not None and turn.dropped not in ABORTED:
                     with contextlib.suppress(Exception):
                         await asyncio.wait_for(asyncio.shield(active.caption_task), CAPTION_WAIT_S)
                 if self._pending and self._pending[0] is active:
@@ -417,6 +512,8 @@ class Pipeline:
         first = True
         backlog = 0.0
         async for pcm in self.client.tts_stream(text, self.direction.target, self.voice, TTS_RATE):
+            if turn.dropped:  # paused or offline while this turn was being spoken
+                return
             audio = pcm16_to_float(pcm)
             if first:
                 turn.t_tts_first_byte = time.perf_counter()
@@ -442,6 +539,12 @@ class Pipeline:
             await asyncio.sleep(0.02)
         started = sink.play_start_time
         turn.t_play_start = started if started >= turn.t_enqueued - 0.05 else turn.t_enqueued
+
+
+def _is_network_error(exc: BaseException) -> bool:
+    if isinstance(exc, OSError | TimeoutError):
+        return True
+    return type(exc).__module__.split(".")[0] in ("websockets", "httpx", "httpcore")
 
 
 def summarize(turns: list[Turn]) -> dict:

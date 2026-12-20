@@ -95,6 +95,53 @@ def listening_to(
     return names
 
 
+@dataclass
+class CallAppAudio:
+    """One audio session of a call app: which device it records from or plays to."""
+
+    app: str  # "Chrome", "Zoom", ...
+    flow: str  # "capture" or "render"
+    endpoint: str  # friendly name of the device
+    active: bool  # the session is running right now (not just opened earlier)
+
+
+def call_app_problems(
+    sessions: list[CallAppAudio],
+    cable_output: str = "CABLE Output",
+    cable_input: str = "CABLE Input",
+) -> list[tuple[str, str]]:
+    """Wrong call-app devices, from its audio sessions (Architecture.md §8).
+
+    Returns (warning id, text) pairs. Only active sessions count: a browser
+    may keep an old session open on a device it no longer uses.
+    """
+    from mozhi.audio.devices import normalize_name
+
+    def same(a: str, b: str) -> bool:
+        return normalize_name(b) in normalize_name(a)
+
+    problems: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for s in sessions:
+        if not s.active:
+            continue
+        if s.flow == "capture" and not same(s.endpoint, cable_output):
+            key = f"call_app_mic:{s.app}"
+            text = (
+                f"{s.app} is using your real microphone ({s.endpoint}). "
+                f"Set {s.app}'s microphone to CABLE Output."
+            )
+        elif s.flow == "render" and same(s.endpoint, cable_input):
+            key = f"call_app_speaker:{s.app}"
+            text = f"{s.app}'s speaker is set to CABLE Input. Set it to your laptop speakers."
+        else:
+            continue
+        if key not in seen:
+            seen.add(key)
+            problems.append((key, text))
+    return problems
+
+
 # ----------------------------------------------------------------- Windows
 def _ancestors(pid: int) -> tuple[str, list[str]]:
     import psutil
@@ -124,8 +171,9 @@ def own_process_tree(pid: int | None = None) -> set[int]:
         return {pid}
 
 
-def _session_controls():
-    """Yield (endpoint name, IAudioSessionControl2) for every session on every active output."""
+def _session_controls(flow=None):
+    """Yield (endpoint name, IAudioSessionControl2) for every session on every active output
+    (or on every active endpoint of `flow`)."""
     from comtypes import CLSCTX_ALL
     from pycaw.pycaw import (
         AudioUtilities,
@@ -136,7 +184,7 @@ def _session_controls():
     from mozhi.audio.devices import Flow, list_endpoints
 
     enum = AudioUtilities.GetDeviceEnumerator()
-    for ep in list_endpoints(Flow.RENDER, refresh=False):
+    for ep in list_endpoints(flow or Flow.RENDER, refresh=False):
         try:
             dev = enum.GetDevice(ep.id)
             mgr = dev.Activate(IAudioSessionManager2._iid_, CLSCTX_ALL, None).QueryInterface(
@@ -169,6 +217,28 @@ def list_sessions() -> list[SessionInfo]:
         except Exception:
             continue
     return result
+
+
+def scan_call_app_audio(own_pids: set[int] | None = None) -> list[CallAppAudio]:
+    """Every call-app audio session on every microphone and output."""
+    from mozhi.audio.devices import Flow
+
+    own_pids = own_pids or set()
+    found: list[CallAppAudio] = []
+    for flow in (Flow.CAPTURE, Flow.RENDER):
+        for endpoint_name, ctl in _session_controls(flow):
+            try:
+                pid = int(ctl.GetProcessId())
+                if not pid or pid in own_pids:
+                    continue
+                name, parents = _ancestors(pid)
+                app = call_app_of(SessionInfo(pid, name, parents))
+                if app:
+                    active = int(ctl.GetState()) == 1  # AudioSessionStateActive
+                    found.append(CallAppAudio(app, str(flow), endpoint_name, active))
+            except Exception:
+                continue
+    return found
 
 
 def scan_listening_to(own_pid: int | None = None) -> list[str]:

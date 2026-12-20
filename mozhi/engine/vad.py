@@ -167,6 +167,14 @@ class VoiceDetector:
         self.chunker = FrameChunker()
         self.last_prob = 0.0
 
+    def reset(self) -> None:
+        """Forget everything heard so far (after Pause or pass-through)."""
+        if hasattr(self.vad, "reset"):
+            self.vad.reset()
+        self.segmenter.reset()
+        self.chunker = FrameChunker()
+        self.last_prob = 0.0
+
     def process(self, audio16k: np.ndarray) -> list[SegmentEvent]:
         events: list[SegmentEvent] = []
         for frame in self.chunker.push(audio16k):

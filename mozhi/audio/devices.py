@@ -219,6 +219,14 @@ def _endpoint_volume(endpoint_id: str):
     return iface.QueryInterface(IAudioEndpointVolume)
 
 
+def endpoint_active(endpoint_id: str) -> bool:
+    """Is the device still there and enabled (DEVICE_STATE_ACTIVE)?"""
+    try:
+        return int(_imm_device(endpoint_id).GetState()) == 1
+    except Exception:  # unplugged devices can vanish from the enumerator
+        return False
+
+
 def get_mute(endpoint_id: str) -> bool:
     return bool(_endpoint_volume(endpoint_id).GetMute())
 

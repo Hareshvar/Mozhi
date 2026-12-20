@@ -22,6 +22,8 @@ from mozhi.engine.routing import LANGUAGE_NAMES
 DROPPED_NOTES = {
     "echo": "not played: Mozhi's own voice coming back through the call",
     "missed": "not played: too far behind",
+    "paused": "not sent: paused",
+    "offline": "not translated: Sarvam was unreachable (pass-through)",
 }
 
 

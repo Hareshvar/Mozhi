@@ -223,6 +223,30 @@ class SarvamClient:
         except httpx.HTTPError as exc:
             log.debug("warm-up request failed: %s", exc)
 
+    async def probe(self, timeout: float = 2.0) -> bool:
+        """Is Sarvam reachable? A free request; any answer below 500 counts as up."""
+        try:
+            r = await self._http.get(f"{self._base}/", timeout=timeout)
+            return r.status_code < 500
+        except httpx.HTTPError:
+            return False
+
+    async def check_key(self) -> None:
+        """Raise AuthError (or CreditsError) if Sarvam refuses the key.
+
+        Translates "Hi" (2 characters, about ₹0.004). Opening an STT socket is
+        free but doesn't check the key: a wrong key is only refused later.
+        """
+        await self.translate("Hi", "en", "hi")
+
+    async def stt_reachable(self, lang: str = "en") -> None:
+        """Open and close a speech-to-text socket (free); raises if it can't connect."""
+        session = self.stt_session(lang, "transcribe")
+        try:
+            await session.open()
+        finally:
+            await session.close()
+
     async def _post_json(self, path: str, body: dict) -> dict:
         for attempt in range(self._retries + 1):
             try:
@@ -386,7 +410,12 @@ class SttSession:
         if self._ws is None:
             raise SarvamError("STT session not open")
         async with self._send_lock:
-            await self._ws.send(message)
+            try:
+                await self._ws.send(message)
+            except websockets.ConnectionClosed as exc:
+                raise SarvamError(
+                    f"STT socket closed while sending: {exc!r}", retryable=True
+                ) from None
 
     async def speech_start(self) -> None:
         await self._send(json.dumps({"event": "speech_start"}))
