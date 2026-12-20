@@ -21,6 +21,7 @@ Usage
   python tools/routing_tests.py check
   python tools/routing_tests.py synthetic
   python tools/routing_tests.py call
+  python tools/routing_tests.py call --only D,C   # repeat some steps only
   python tools/routing_tests.py whatsapp
 """
 
@@ -490,12 +491,24 @@ def test_headphones(devs: Devices, kind: str, result: dict) -> None:
         return
     dv.set_mute(devs.speakers.id, True)
     say(f"\nC ({kind}): playing an English line on '{ep.name}' (laptop speakers muted).")
+    if kind == "bluetooth":
+        say(
+            "   Tip: Bluetooth earbuds can switch to your phone while it is in a call\n"
+            "   (AirPods with an iPhone do). Check they are connected to the LAPTOP:\n"
+            "   Windows Settings > Bluetooth & devices should show them 'Connected'."
+        )
     pause("   Put the headphones on, then press Enter...")
     audio, sr = speech(LINE_HEADPHONES)
-    play_clip(ep.name, audio * 0.5, sr)
-    in_hp = ask_yes("   Did you hear it in the headphones?")
+    plays = 0
+    while True:
+        play_clip(ep.name, audio * 0.5, sr)
+        plays += 1
+        in_hp = ask_yes("   Did you hear it in the headphones?")
+        if in_hp or plays >= 3 or not ask_yes("   Play it again?"):
+            break
     from_spk = ask_yes("   Did any sound come from the laptop speakers?")
     entry.update(
+        plays=plays,
         heard_in_headphones=in_hp,
         heard_from_speakers=from_spk,
         result=verdict(in_hp and not from_spk),
@@ -527,6 +540,9 @@ Real-call routing test
 """
     )
     pause("Press Enter when both are in the call...")
+    only = {x.strip().upper() for x in (args.only or "").split(",") if x.strip()}
+    want = lambda step: not only or step in only  # noqa: E731
+    result["steps"] = sorted(only) or "all"
     try:
         apps = call_app_sessions(devs)
         result["call_app_sessions"] = apps
@@ -541,155 +557,172 @@ Real-call routing test
                 "   setting; the test continues."
             )
 
-        # A
-        say("\nTest A: laptop speakers muted, does Mozhi still get the call audio?")
-        dv.set_mute(devs.speakers.id, False)
-        unmuted, _ = measure_talk(
-            8, "   First, speakers UNMUTED (you'll hear the phone from the laptop)."
-        )
-        dv.set_mute(devs.speakers.id, True)
-        muted, _ = measure_talk(8, "   Now speakers MUTED.")
-        heard_room = ask_yes(
-            "   While muted, did you hear the phone's voice from the laptop speakers?"
-        )
-        a_pass = muted > PRESENT_DBFS and abs(muted - unmuted) <= 6.0 and not heard_room
-        result["A"] = {
-            "unmuted_active_dbfs": r2(unmuted),
-            "muted_active_dbfs": r2(muted),
-            "heard_from_speakers_while_muted": heard_room,
-            "result": verdict(a_pass),
-        }
-        say(f"   A -> {verdict(a_pass)}")
-
-        # B, only if A failed
-        if not a_pass:
-            say("\nTest B: volume 0 instead of mute.")
+        if want("A"):
+            # A
+            say("\nTest A: laptop speakers muted, does Mozhi still get the call audio?")
             dv.set_mute(devs.speakers.id, False)
-            dv.set_volume(devs.speakers.id, 0.0)
-            vol0, _ = measure_talk(8, "   Speakers at volume 0.")
-            heard_room = ask_yes("   Did you hear the phone's voice from the laptop speakers?")
-            b_pass = vol0 > PRESENT_DBFS and not heard_room
-            result["B"] = {"volume0_active_dbfs": r2(vol0), "result": verdict(b_pass)}
-            say(f"   B -> {verdict(b_pass)}")
-            dv.set_volume(devs.speakers.id, state.volume)
+            unmuted, _ = measure_talk(
+                8, "   First, speakers UNMUTED (you'll hear the phone from the laptop)."
+            )
             dv.set_mute(devs.speakers.id, True)
+            muted, _ = measure_talk(8, "   Now speakers MUTED.")
+            heard_room = ask_yes(
+                "   While muted, did you hear the phone's voice from the laptop speakers?"
+            )
+            a_pass = muted > PRESENT_DBFS and abs(muted - unmuted) <= 6.0 and not heard_room
+            result["A"] = {
+                "unmuted_active_dbfs": r2(unmuted),
+                "muted_active_dbfs": r2(muted),
+                "heard_from_speakers_while_muted": heard_room,
+                "result": verdict(a_pass),
+            }
+            say(f"   A -> {verdict(a_pass)}")
 
-        # D
-        say("\nTest D: Mozhi's own playback must never be in its capture.")
-        dv.set_mute(devs.speakers.id, True)
-        headphones = devs.main_headphones()
-        cable_f, cable_db = CABLE_TONE
-        hp_f, hp_db = HEADPHONE_TONE
-        say(
-            f"   Mozhi will play a {cable_f:.0f} Hz tone into the call (the phone will beep)"
-            + (f" and a quiet {hp_f:.0f} Hz tone in '{headphones.name}'" if headphones else "")
-            + "."
-        )
-        pause("   Press Enter, then talk into the phone for 8 seconds...")
-        streams = [PlaybackStream(devs.cable_in.name)]
-        if headphones:
-            streams.append(PlaybackStream(headphones.name))
-        for s in streams:
-            s.start()
-        try:
-            streams[0].enqueue(sine(cable_f, cable_db, 10))
+            # B, only if A failed
+            if not a_pass:
+                say("\nTest B: volume 0 instead of mute.")
+                dv.set_mute(devs.speakers.id, False)
+                dv.set_volume(devs.speakers.id, 0.0)
+                vol0, _ = measure_talk(8, "   Speakers at volume 0.")
+                heard_room = ask_yes("   Did you hear the phone's voice from the laptop speakers?")
+                b_pass = vol0 > PRESENT_DBFS and not heard_room
+                result["B"] = {"volume0_active_dbfs": r2(vol0), "result": verdict(b_pass)}
+                say(f"   B -> {verdict(b_pass)}")
+                dv.set_volume(devs.speakers.id, state.volume)
+                dv.set_mute(devs.speakers.id, True)
+
+        if want("D"):
+            # D
+            say("\nTest D: Mozhi's own playback must never be in its capture.")
+            dv.set_mute(devs.speakers.id, True)
+            headphones = devs.main_headphones()
+            cable_f, cable_db = CABLE_TONE
+            hp_f, hp_db = HEADPHONE_TONE
+            say(
+                f"   Mozhi will play a {cable_f:.0f} Hz tone into the call (the phone will beep)"
+                + (f" and a quiet {hp_f:.0f} Hz tone in '{headphones.name}'" if headphones else "")
+                + "."
+            )
+            pause("   Press Enter, then talk into the phone for 8 seconds...")
+            streams = [PlaybackStream(devs.cable_in.name)]
             if headphones:
-                streams[1].enqueue(sine(hp_f, hp_db, 10))
-            time.sleep(0.5)
-            say("   Recording...")
-            x = capture(8)
-        finally:
+                streams.append(PlaybackStream(headphones.name))
             for s in streams:
-                s.stop()
-        d = {
-            "call_active_dbfs": r2(active_dbfs(x, SR)),
-            "cable_tone_dbfs": r2(tone_dbfs(x, SR, cable_f)),
-        }
-        hp_ok = True
-        if headphones:
-            d["headphone_tone_dbfs"] = r2(tone_dbfs(x, SR, hp_f))
-            hp_ok = tone_dbfs(x, SR, hp_f) < ABSENT_DBFS
-        cable_level = tone_dbfs(x, SR, cable_f)
-        # The CABLE tone goes to the phone; if the phone plays it on its speaker
-        # it can come back through the call (far-end echo), which is not a leak.
-        d["cable_tone_note"] = (
-            "absent"
-            if cable_level < ABSENT_DBFS
-            else "present: far-end echo from the phone, or a leak"
-        )
-        d_pass = hp_ok and active_dbfs(x, SR) > PRESENT_DBFS
-        d["result"] = verdict(d_pass if cable_level < ABSENT_DBFS else (None if d_pass else False))
-        result["D"] = d
-        say(
-            f"   Call audio {fmt(active_dbfs(x, SR))}, CABLE tone {fmt(cable_level)}"
-            + (f", headphone tone {fmt(tone_dbfs(x, SR, hp_f))}" if headphones else "")
-            + f"  -> {d['result']}"
-        )
+                s.start()
+            try:
+                streams[0].enqueue(sine(cable_f, cable_db, 10))
+                if headphones:
+                    streams[1].enqueue(sine(hp_f, hp_db, 10))
+                time.sleep(0.5)
+                say("   Recording...")
+                x = capture(8)
+            finally:
+                for s in streams:
+                    s.stop()
+            d = {
+                "call_active_dbfs": r2(active_dbfs(x, SR)),
+                "cable_tone_dbfs": r2(tone_dbfs(x, SR, cable_f)),
+            }
+            hp_ok = True
+            if headphones:
+                d["headphone_tone_dbfs"] = r2(tone_dbfs(x, SR, hp_f))
+                hp_ok = tone_dbfs(x, SR, hp_f) < ABSENT_DBFS
+            cable_level = tone_dbfs(x, SR, cable_f)
+            # The CABLE tone goes to the phone; if the phone plays it on its speaker
+            # it can come back through the call (far-end echo), which is not a leak.
+            d["cable_tone_note"] = (
+                "absent"
+                if cable_level < ABSENT_DBFS
+                else "present: far-end echo from the phone, or a leak"
+            )
+            voice = active_dbfs(x, SR) > PRESENT_DBFS
+            if not voice and hp_ok and cable_level < ABSENT_DBFS:
+                d["result"] = "RETRY"
+                say("   No voice heard from the call: talk into the phone during the 8 seconds.")
+            elif cable_level < ABSENT_DBFS:
+                d["result"] = verdict(hp_ok)
+            else:
+                d["result"] = verdict(None if hp_ok else False)
+            result["D"] = d
+            say(
+                f"   Call audio {fmt(active_dbfs(x, SR))}, CABLE tone {fmt(cable_level)}"
+                + (f", headphone tone {fmt(tone_dbfs(x, SR, hp_f))}" if headphones else "")
+                + f"  -> {d['result']}"
+            )
 
-        # C
-        say("\nTest C: the translation plays only in the headphones.")
-        for kind in ("bluetooth", "usb", "wired"):
-            test_headphones(devs, kind, result)
+        if want("C"):
+            # C
+            say("\nTest C: the translation plays only in the headphones.")
+            for kind in ("bluetooth", "usb", "wired"):
+                test_headphones(devs, kind, result)
 
-        # Wired fallback with the real call app (speech, so +-3 dB)
-        say("\nWired fallback with the real call app: duck Chrome to 15% and add +16.5 dB.")
-        dv.set_mute(devs.speakers.id, True)
-        before, _ = measure_talk(8, "   Normal level first.")
-        ducked = ss.set_app_volume("chrome", DUCK)
-        after, xd = measure_talk(8, "   Now with Chrome ducked to 15%.")
-        ss.restore_app_volume(ducked)
-        ducked = {}
-        boosted = active_dbfs(apply_gain_db(xd, DUCK_GAIN_DB), SR)
-        w_pass = boosted != SILENT and abs(boosted - before) <= 3.0
-        result["wired_fallback_call"] = {
-            "normal_active_dbfs": r2(before),
-            "ducked_active_dbfs": r2(after),
-            "after_gain_active_dbfs": r2(boosted),
-            "result": verdict(w_pass),
-            "note": "speech varies; the +-1 dB check is in the synthetic test",
-        }
-        say(
-            f"   normal {fmt(before)}, ducked {fmt(after)}, "
-            f"+gain {fmt(boosted)} -> {verdict(w_pass)}"
-        )
+        if want("WIRED"):
+            # Wired fallback with the real call app (speech, so +-3 dB)
+            say("\nWired fallback with the real call app: duck Chrome to 15% and add +16.5 dB.")
+            dv.set_mute(devs.speakers.id, True)
+            before, _ = measure_talk(8, "   Normal level first.")
+            ducked = ss.set_app_volume("chrome", DUCK)
+            after, xd = measure_talk(8, "   Now with Chrome ducked to 15%.")
+            ss.restore_app_volume(ducked)
+            ducked = {}
+            boosted = active_dbfs(apply_gain_db(xd, DUCK_GAIN_DB), SR)
+            w_pass = boosted != SILENT and abs(boosted - before) <= 3.0
+            result["wired_fallback_call"] = {
+                "normal_active_dbfs": r2(before),
+                "ducked_active_dbfs": r2(after),
+                "after_gain_active_dbfs": r2(boosted),
+                "result": "INFO",
+                "within_3db": w_pass,
+                "note": "speech varies between takes; the +-1 dB check is the synthetic test",
+            }
+            say(
+                f"   normal {fmt(before)}, ducked {fmt(after)}, "
+                f"+gain {fmt(boosted)} (information only; exact check is in 'synthetic')"
+            )
 
-        # Outgoing path
-        say("\nOutgoing path: Mozhi plays a sentence into CABLE Input; the phone should hear it.")
-        audio, sr = speech(LINE_OUTGOING)
-        pause("   Hold the phone to your ear, then press Enter...")
-        with MicCapture(devs.cable_out.name) as loop:
-            time.sleep(0.2)
-            loop.ring.clear()
-            play_clip(devs.cable_in.name, audio * 0.7, sr)
-            time.sleep(0.3)
-            looped = loop.ring.read()
-        level = active_dbfs(looped, loop.samplerate)
-        clear = ask_yes("   Did the phone play the sentence clearly?")
-        o_pass = clear and level > -40
-        result["outgoing"] = {
-            "cable_output_active_dbfs": r2(level),
-            "heard_clearly_on_phone": clear,
-            "result": verdict(o_pass),
-        }
-        say(f"   CABLE Output level {fmt(level)} -> {verdict(o_pass)}")
+        if want("OUT"):
+            # Outgoing path
+            say(
+                "\nOutgoing path: Mozhi plays a sentence into CABLE Input; "
+                "the phone should hear it."
+            )
+            audio, sr = speech(LINE_OUTGOING)
+            pause("   Hold the phone to your ear, then press Enter...")
+            with MicCapture(devs.cable_out.name) as loop:
+                time.sleep(0.2)
+                loop.ring.clear()
+                play_clip(devs.cable_in.name, audio * 0.7, sr)
+                time.sleep(0.3)
+                looped = loop.ring.read()
+            level = active_dbfs(looped, loop.samplerate)
+            clear = ask_yes("   Did the phone play the sentence clearly?")
+            o_pass = clear and level > -40
+            result["outgoing"] = {
+                "cable_output_active_dbfs": r2(level),
+                "heard_clearly_on_phone": clear,
+                "result": verdict(o_pass),
+            }
+            say(f"   CABLE Output level {fmt(level)} -> {verdict(o_pass)}")
 
-        # Listening to
-        say("\n'Listening to' check: Mozhi should name a non-call app that makes sound.")
-        if ask_yes(
-            "   Start music in Spotify, Media Player or another app (not a Chrome/Edge tab). Ready?"
-        ):
-            seen: list[str] = []
-            for _ in range(5):
-                for name in ss.scan_listening_to():
-                    if name not in seen:
-                        seen.append(name)
-                time.sleep(1)
-            say(f"   Listening to: {', '.join(seen) or '(nothing)'}")
-            right = bool(seen) and ask_yes("   Is that the app you started?")
-            result["listening_to"] = {"seen": seen, "result": verdict(right)}
-            say("   You can stop the music now.")
-        else:
-            result["listening_to"] = {"result": "SKIPPED"}
+        if want("LISTEN"):
+            # Listening to
+            say("\n'Listening to' check: Mozhi should name a non-call app that makes sound.")
+            if ask_yes(
+                "   Start music in Spotify, Media Player or another app "
+                "(not a Chrome/Edge tab). Ready?"
+            ):
+                seen: list[str] = []
+                for _ in range(5):
+                    for name in ss.scan_listening_to():
+                        if name not in seen:
+                            seen.append(name)
+                    time.sleep(1)
+                say(f"   Listening to: {', '.join(seen) or '(nothing)'}")
+                right = bool(seen) and ask_yes("   Is that the app you started?")
+                result["listening_to"] = {"seen": seen, "result": verdict(right)}
+                say("   You can stop the music now.")
+            else:
+                result["listening_to"] = {"result": "SKIPPED"}
     finally:
         if ducked:
             ss.restore_app_volume(ducked)
@@ -794,6 +827,10 @@ def main() -> None:
     parser.add_argument("--bluetooth", help="Bluetooth headphones (name part)")
     parser.add_argument("--usb", help="USB headphones (name part)")
     parser.add_argument("--wired", help="wired headphones (name part)")
+    parser.add_argument(
+        "--only",
+        help="call mode: run only these steps, comma-separated: A,D,C,WIRED,OUT,LISTEN",
+    )
     args = parser.parse_args()
     runner = {
         "check": run_check,
