@@ -1,7 +1,9 @@
 """Mozhi entry point: sets up config and logging, then opens the UI.
 
-Phase 0: opens an empty main window to prove the pywebview stack works.
-The engine is started here from Phase 2 on.
+Two windows (Architecture.md §10.3):
+- Main window, 1280 x 800: Setup guide, Before the call, Settings.
+- Compact live-call window, 380 x 640, always on top, opened when a call
+  starts. The main window hides during the call and comes back after.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ log = logging.getLogger(__name__)
 
 WEB_DIR = Path(__file__).parent / "ui" / "web"
 MAIN_SIZE = (1280, 800)
+LIVE_SIZE = (380, 640)
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -37,6 +40,10 @@ def main(argv: list[str] | None = None) -> int:
     log_file = setup_logging(config.logs_dir(), level=logging.DEBUG if args.debug else logging.INFO)
     log.info("Mozhi %s starting; data in %s; log %s", __version__, config.app_dir(), log_file)
 
+    from mozhi import env
+
+    env.load_env()  # development: SARVAM_API_KEY from .env (registered with the redactor)
+
     settings = config.load_settings()
     if not config.settings_path().exists():
         config.save_settings(settings)
@@ -44,18 +51,64 @@ def main(argv: list[str] | None = None) -> int:
 
     import webview  # imported late so config/logging work without a GUI
 
-    window = webview.create_window(
+    from mozhi.ui.bridge import Api, EventPump
+
+    pump = EventPump()
+    windows: dict[str, object] = {}
+
+    def open_live() -> None:
+        live = webview.create_window(
+            "Mozhi · live",
+            url=str(WEB_DIR / "live.html"),
+            js_api=api,
+            width=LIVE_SIZE[0],
+            height=LIVE_SIZE[1],
+            min_size=(340, 480),
+            on_top=True,
+        )
+        windows["live"] = live
+        pump.attach("live", live)
+
+        def on_closed() -> None:
+            pump.detach("live")
+            windows.pop("live", None)
+            api.end_call()  # closing the window ends the call
+            windows["main"].show()
+
+        live.events.closed += on_closed
+        windows["main"].hide()
+
+    def close_live() -> None:
+        live = windows.pop("live", None)
+        pump.detach("live")
+        if live is not None:
+            try:
+                live.destroy()
+            except Exception:  # noqa: BLE001 - already closed by the host
+                pass
+        windows["main"].show()
+
+    api = Api(pump, open_live=open_live, close_live=close_live)
+    main_window = webview.create_window(
         "Mozhi",
         url=str(WEB_DIR / "index.html"),
+        js_api=api,
         width=MAIN_SIZE[0],
         height=MAIN_SIZE[1],
         min_size=(960, 640),
     )
+    windows["main"] = main_window
+    pump.attach("main", main_window)
+
+    def on_main_closed() -> None:
+        api.end_call()
+
+    main_window.events.closed += on_main_closed
 
     def on_start() -> None:
         log.info("Window opened")
         if args.smoke:
-            threading.Timer(args.smoke, window.destroy).start()
+            threading.Timer(args.smoke, main_window.destroy).start()
 
     webview.start(on_start, debug=args.debug)
     log.info("Mozhi closed")

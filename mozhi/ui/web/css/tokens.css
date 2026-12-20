@@ -1,0 +1,74 @@
+/* Mozhi design tokens (DESIGN.md). Two colours only: ink and parchment, and their tints. */
+@import url("../fonts/fonts.css");
+
+:root {
+  /* palette */
+  --ink: #4A2E1A;
+  --ink-80: #6B4A33;
+  --ink-60: #8C6D55;
+  --ink-30: #C9B49C;
+  --ink-10: #E8DAC5;
+  --parchment: #F4EADB;
+  --parchment-deep: #EADCC6;
+  --surface-light: #FBF5EC;
+
+  /* roles (light) */
+  --bg: var(--parchment);
+  --surface: var(--surface-light);
+  --surface-deep: var(--parchment-deep);
+  --text: var(--ink);
+  --text-muted: var(--ink-60);
+  --border: var(--ink-30);
+  --hairline: var(--ink-10);
+  --accent: var(--ink);
+  --on-accent: var(--parchment);
+  --dot: rgba(201, 180, 156, 0.55);
+  --shadow: 0 8px 24px rgba(74, 46, 26, 0.12);
+
+  /* type */
+  --font-display: "Anek Latin", "Segoe UI", sans-serif;
+  --font-ui: "Inter", "Segoe UI", sans-serif;
+  --font-ta: "Anek Tamil", "Nirmala UI", sans-serif;
+  --font-hi: "Anek Devanagari", "Nirmala UI", sans-serif;
+  --font-num: "JetBrains Mono", Consolas, monospace;
+
+  --fs-display: 40px;
+  --fs-headline: 24px;
+  --fs-title: 16px;
+  --fs-body: 14px;
+  --fs-label: 12px;
+  --fs-caption: 18px;
+  --fs-caption-en: 17px;
+
+  /* spacing (8 px grid) */
+  --s-xs: 4px;
+  --s-sm: 8px;
+  --s-md: 16px;
+  --s-lg: 24px;
+  --s-xl: 40px;
+
+  /* shape */
+  --r-sm: 6px;
+  --r-md: 12px;
+  --r-lg: 20px;
+  --r-pill: 999px;
+
+  /* motion */
+  --t-state: 150ms ease-out;
+  --t-caption: 220ms ease-out;
+  --t-kolam: 1600ms;
+}
+
+body.dark {
+  --bg: #2A1A0F;
+  --surface: #3A2516;
+  --surface-deep: #33200F;
+  --text: #F4EADB;
+  --text-muted: #C9B49C;
+  --border: #6B4A33;
+  --hairline: #4A2E1A;
+  --accent: #F4EADB;
+  --on-accent: #2A1A0F;
+  --dot: rgba(107, 74, 51, 0.6);
+  --shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+}

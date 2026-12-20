@@ -57,6 +57,14 @@ class Captions:
         if side == "call":
             if kind == "warning":
                 print(f"\n!! {d['text']}")
+            elif kind == "warning_cleared":
+                print(f"\n(ok again: {d['id']})")
+            elif kind == "status":
+                print(f"[{now}] status: {d['status']}")
+            elif kind == "echo":
+                print(f"[{now}] echo gate {'ON' if d['active'] else 'off'} (score {d['score']})")
+            elif kind == "listening_to" and d.get("apps"):
+                print(f"[{now}] also hearing: {', '.join(d['apps'])}")
             elif kind == "started":
                 print(
                     f"\nCall started{' (wired fallback on)' if d['wired'] else ''}. Ctrl+C ends it."
@@ -142,6 +150,13 @@ def main() -> None:
     p.add_argument("--voice-them", help="voice for their translated words (your language)")
     p.add_argument("--no-captions", action="store_true", help="skip the extra caption STT")
     p.add_argument("--no-echo-check", action="store_true", help="turn off the echo text check")
+    p.add_argument(
+        "--echo-gate",
+        default="auto",
+        choices=["auto", "always", "never"],
+        help="echo gate: auto (on only when echo is found), always (Phase 3), never",
+    )
+    p.add_argument("--no-tone", action="store_true", help="no 'Translating…' tone into the call")
     args = p.parse_args()
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
@@ -161,6 +176,8 @@ def main() -> None:
         voices={args.them: args.voice_you, args.you: args.voice_them},
         caption_stt=not args.no_captions,
         echo_text_check=not args.no_echo_check,
+        echo_gate=args.echo_gate,
+        translating_tone=not args.no_tone,
     )
     if not cfg.mic:
         sys.exit("Set MOZHI_MIC in .env or pass --mic")

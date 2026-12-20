@@ -36,6 +36,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "readback_every_number": False,
     "dark_mode": False,
     "cost_cap": {"per_call_inr": None, "per_month_inr": None},
+    "last_glossary": [],  # the per-call glossary from Before the call (used from Phase 5)
 }
 
 

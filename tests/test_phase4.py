@@ -698,3 +698,90 @@ def test_precheck_call_app_devices():
 
     audio = [CallAppAudio("Chrome", "capture", "Microphone Array (Intel Smart Sound)", True)]
     assert _levels(evaluate(_facts(call_app_audio=audio)))["call_app_mic:Chrome"] == "block"
+
+
+# ---- UI bridge ----
+
+
+def test_mask_key_never_shows_the_middle():
+    from mozhi.ui.bridge import mask_key
+
+    assert mask_key("sk_abcdefghijklmnop1234") == "sk_…1234"
+    assert mask_key("") == "" and mask_key(None) == ""
+    assert mask_key("short") == "…"
+
+
+def test_caption_mapper_builds_one_caption_per_turn():
+    from mozhi.ui.bridge import CaptionMapper
+
+    out = []
+    m = CaptionMapper("en", "ta", out.append)
+    m.handle("you", "speech_start", {"turn": 1})
+    m.handle("you", "partial", {"turn": 1, "text": "can we"})
+    m.handle("you", "speech_end", {"turn": 1})
+    m.handle("you", "text", {"turn": 1, "source": "Can we meet?", "target": "சந்திக்கலாமா?"})
+    m.handle("you", "voice_start", {"turn": 1})
+    m.handle(
+        "you", "turn_done", {"turn": 1, "source_text": "Can we meet?", "target_text": "சந்திக்கலாமா?"}
+    )
+    assert [c["state"] for c in out] == [
+        "listening",
+        "listening",
+        "translating",
+        "translating",
+        "speaking",
+        "done",
+    ]
+    last = out[-1]
+    assert last["id"] == "you-1" and last["source_lang"] == "en" and last["target_lang"] == "ta"
+    assert last["source"] == "Can we meet?" and last["note"] == ""
+
+
+def test_caption_mapper_notes_and_empty_turns():
+    from mozhi.ui.bridge import CaptionMapper
+
+    out = []
+    m = CaptionMapper("en", "ta", out.append)
+    m.handle("them", "speech_start", {"turn": 3})
+    m.handle("them", "turn_done", {"turn": 3, "source_text": "", "target_text": ""})
+    assert out[-1]["state"] == "empty"  # noise: removed from the window
+    m.handle("them", "speech_start", {"turn": 4})
+    m.handle(
+        "them",
+        "turn_done",
+        {"turn": 4, "source_text": "x y z", "target_text": "a b c", "dropped": "echo"},
+    )
+    assert "own voice" in out[-1]["note"] and out[-1]["source_lang"] == "ta"
+    m.handle("them", "catching_up", {"active": True})
+    assert out[-1] == {"type": "catching_up", "side": "them", "active": True}
+
+
+def test_api_save_settings_ignores_unknown_keys_and_merges():
+    from mozhi import config
+    from mozhi.ui.bridge import Api, EventPump
+
+    api = Api(EventPump())
+    api.save_settings({"devices": {"mic": "Microphone Array"}, "evil": 1})
+    s = config.load_settings()
+    assert s["devices"]["mic"] == "Microphone Array" and s["devices"]["headphones"] is None
+    assert "evil" not in s
+
+
+def test_api_only_opens_known_urls_and_call_folders(tmp_path, monkeypatch):
+    from mozhi.ui import bridge
+
+    opened = []
+    monkeypatch.setattr(bridge.webbrowser, "open", opened.append)
+    api = bridge.Api(bridge.EventPump())
+    assert api.open_url(bridge.VB_CABLE_URL) and opened == [bridge.VB_CABLE_URL]
+    assert not api.open_url("https://example.com/") and len(opened) == 1
+    assert not api.open_folder(str(tmp_path))  # not a Mozhi call folder
+    assert not api.open_folder("C:/Windows")
+
+
+def test_state_never_includes_the_key(monkeypatch):
+    from mozhi.ui import bridge
+
+    monkeypatch.setattr(bridge.secrets, "load_api_key", lambda: "sk_secretsecretsecret9876")
+    state = bridge.Api(bridge.EventPump()).get_state()
+    assert "secretsecret" not in str(state) and state["key_masked"] == "sk_…9876"

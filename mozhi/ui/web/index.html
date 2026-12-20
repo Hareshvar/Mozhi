@@ -2,39 +2,32 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Mozhi</title>
-  <style>
-    /* Placeholder tokens from DESIGN.md; the full token set arrives in Phase 4. */
-    :root {
-      --background: #F4EADB;
-      --surface: #FBF5EC;
-      --text: #4A2E1A;
-      --text-muted: #8C6D55;
-      --border: #C9B49C;
-    }
-    html, body { height: 100%; margin: 0; }
-    body {
-      background: var(--background);
-      color: var(--text);
-      font-family: "Segoe UI", system-ui, sans-serif;
-      display: grid;
-      place-items: center;
-    }
-    .card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 40px 56px;
-      text-align: center;
-    }
-    h1 { margin: 0 0 8px; font-size: 40px; letter-spacing: 0.02em; }
-    p { margin: 0; color: var(--text-muted); }
-  </style>
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/app.css">
+  <link rel="stylesheet" href="css/main.css">
 </head>
 <body>
-  <div class="card">
-    <h1>Mozhi · மொழி</h1>
-    <p>Phase 0 — the window works. Translation arrives in later phases.</p>
+  <div class="shell">
+    <aside class="rail">
+      <a class="wordmark" href="#before">
+        <span class="wm-latin">Mozhi</span>
+        <span class="wm-tamil lang-ta">மொழி</span>
+      </a>
+      <nav aria-label="Main navigation">
+        <a href="#before" data-view="before"><span data-icon="call"></span><span>Before the call</span></a>
+        <a href="#settings" data-view="settings"><span data-icon="sliders"></span><span>Settings</span></a>
+        <a href="#setup" data-view="setup"><span data-icon="guide"></span><span>Setup guide</span></a>
+      </nav>
+      <div class="spacer"></div>
+      <div class="rule"></div>
+      <p class="rail-note label muted"><span data-icon="lock"></span>Saved only on this laptop</p>
+    </aside>
+    <main id="view" class="view" tabindex="-1"></main>
   </div>
+  <script src="js/common.js"></script>
+  <script src="js/devstub.js"></script>
+  <script src="js/main.js"></script>
 </body>
 </html>

@@ -295,6 +295,12 @@ Every PRD requirement, plus the ones added in Architecture.md, and the phase tha
 - Mozhi reports Offline within 2 s, and the call never goes silent.
 - First-time setup takes under 10 minutes.
 
+**Progress (20 Dec 2026):** items 1 and 4–17 built; 140 unit tests pass.
+- **Engine:** Pause (outgoing only; drops queued turns and the voice in progress), pass-through and Offline (stall, network error or missed heartbeat; recovery with backoff), the echo-aware gate (synthetic echo scores 0.89–0.93, unrelated speech at most 0.33; threshold 0.55), the 1 s device monitor (headphones, speakers, "Listening to", the call app's own mic and speaker), and the "Translating…" tone. Details in Architecture.md §5.2, §7, §8.
+- **UI:** the setup guide (9 steps), Before the call (language pair, glossary field, pre-call check, Start translating), Settings (devices, voices with preview, tone and dark-mode toggles, API key, privacy), and the live window. Fonts bundled; checked in light and dark against the mockups.
+- **Checked on this laptop:** the real pre-call check (VB-CABLE, mic, key, Windows version all pass; headphones correctly block when the AirPods are off), and a full call cycle through the UI with real devices: live window opens and the main window hides, Pause/Resume switch the modes, End restores everything and the main window shows the transcript banner.
+- **Still to do (live, with the host):** first-run setup timing, Meet call with Pause, a speakerphone talk-over call to tune the echo gate, the failure tests (network pull, headphones unplugged, speakers unmuted, Spotify), all six directions (Hindi speaker), Zoom and Teams, and the Phase 3 carry-overs (5-minute call, 9/10 within 3 s).
+
 **Stop point:** report the matrix and setup time, and wait for the go-ahead.
 
 **Budget:** about ₹80–120.

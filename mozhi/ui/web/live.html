@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mozhi · live</title>
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/app.css">
+  <link rel="stylesheet" href="css/live.css">
+</head>
+<body>
+  <header class="top">
+    <div class="mini-mark"><span class="wm">Mozhi</span><span class="lang-ta muted">மொழி</span></div>
+    <div class="spacer"></div>
+    <span id="status" class="pill" role="status">Starting…</span>
+    <span id="timer" class="num timer">00:00</span>
+  </header>
+  <div id="listening" class="listening label hidden"></div>
+  <div id="warnings" class="warnings"></div>
+  <main id="captions" class="captions" aria-live="polite">
+    <p class="intro label muted" id="intro">You're live. Speak normally and pause after each sentence.</p>
+  </main>
+  <div id="catching" class="catching label hidden"></div>
+  <footer class="controls">
+    <div class="pause-wrap">
+      <button id="pause" class="pause-btn" type="button" aria-label="Pause translation"></button>
+      <span id="pair" class="label muted"></span>
+    </div>
+    <button id="end" class="btn">End</button>
+  </footer>
+  <script src="js/common.js"></script>
+  <script src="js/devstub.js"></script>
+  <script src="js/live.js"></script>
+</body>
+</html>

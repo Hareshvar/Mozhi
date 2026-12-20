@@ -293,7 +293,13 @@ There is no gate needed for Mozhi's own English playback: process loopback alrea
 **How it is built (Phase 3, `engine/gating.py`):**
 - **Gate:** while the outgoing voice has audio queued for `CABLE Input`, or played sound in the last 1 s, the incoming capture is replaced with silence. VAD hears a pause, so an incoming turn in progress simply ends.
 - **Echo text check, measured with real Sarvam round trips** (Mozhi's Tamil sent back through STT-translate): echoed sentences scored 0.57–1.00 word similarity with what the host said, and unrelated sentences at most 0.27. But a real reply that repeats the host ("Can you send the truck at 10 AM tomorrow morning?" after "Okay, send the truck at ten tomorrow morning") scored 0.67. Dropping a real reply loses information; a missed echo only replays the host's own words in their headphones (no loop, as the English never goes into the call). So the threshold is **0.8**: near-word-for-word echoes only.
-- **Planned change (Phase 4):** the always-on gate throws away the other person's words whenever they talk over the outgoing voice. In a 2.5-minute test call it silenced the incoming side for 80 s while the host talked. Echo cannot loop (the incoming translation only goes to the headphones), so losing real speech is the worse failure. Phase 4 replaces it with an **echo-aware gate**: off by default; switched on only when the incoming capture is found to follow the envelope of what Mozhi is playing into the call (Implementation.md Phase 4, item 9a).
+- **Echo-aware gate (Phase 4, built):** the always-on gate threw away the other person's words whenever they talked over the outgoing voice (80 s silenced in a 2.5-minute test call). Echo cannot loop (the incoming translation only goes to the headphones), so losing real speech is the worse failure. Now the gate is **off by default**:
+  - `OutgoingTap` wraps `CABLE Input` and records the loudness envelope (20 ms frames, dB) of everything Mozhi plays into the call, stamped with when it will actually play (now + audio already queued). The incoming capture's envelope is recorded before any gating.
+  - After each stretch of outgoing voice (at least 1 s; the last 12 s of longer ones), once 1.5 s more has arrived, the two envelopes are correlated at delays of 0.2–1.5 s.
+  - Synthetic tests: an echo (band-limited, −16 dB, plus noise) scores 0.89–0.93 at every delay; unrelated speech or silence at most 0.33. The threshold is **0.55**. If the far side talks over the echo, their voice dominates and the score drops to about 0.3: the gate stays off and their words are kept, which is the point.
+  - Score ≥ 0.55: the gate switches on (silence during outgoing playback + 1 s, the Phase 3 rule) and the host sees "Echo from their side: ask them to lower the speaker volume or use earphones". Three clean stretches in a row switch it off again.
+  - Incoming turns that overlap outgoing playback (or its next 1.5 s) get a stricter echo text check, 0.6; other turns keep 0.8.
+  - Dropped turns still show in captions and the transcript with a note. `--echo-gate always|never` in `tools/run_call.py` for testing. The threshold is to be tuned in a live speakerphone call.
 - **Queue cap:** when a turn is ready to speak, if the audio still queued plus all speech waiting is over 30 s, that turn is skipped and marked "[missed speech]" (its words stay in the captions and transcript). A lone turn with nothing queued ahead is never skipped, however long. "Catching up…" shows while more than one turn is waiting.
 
 ### 5.3 Per-direction state machine
@@ -312,7 +318,7 @@ stateDiagram-v2
     Offline --> Idle: service back
 ```
 
-The incoming direction also has a **Gated** flag. While the flag is set, captured frames are dropped before VAD. It is set while the outgoing direction is *Speaking*, and for 1 s after.
+The incoming direction also has a **Gated** flag. While the flag is set, captured frames are replaced with silence before VAD. It is set while the outgoing direction is *Speaking*, and for 1 s after, **but only while echo has been detected** (§5.2). The **Offline** state is pass-through on both sides (§7).
 
 ---
 
@@ -400,6 +406,14 @@ At call start, Mozhi speaks one line into the call in the other person's languag
 
 Pass-through and the warning flow are tested by killing the network during a test call.
 
+**How it is built (Phase 4, `engine/session.py`, `engine/pipeline.py`):**
+- Each pipeline has a mode: translating, paused or pass-through. Leaving "translating" drops every turn not yet spoken (marked `paused` or `offline` in the transcript), stops the voice in progress, and closes their STT sockets. In pass-through the source audio is resampled to 24 kHz and played straight to the sink, kept within 0.4 s of live.
+- **Offline** when: a turn has no STT final 2 s after its speech ended, the STT socket isn't open 3 s after speech started, a turn fails with a network-type error, or the heartbeat (a free `GET` to Sarvam every 10 s, 2 s timeout) fails. Not for a single bad request (HTTP 400).
+- **Recovery:** probes after 1, 2, 4, 8, then every 15 s: Sarvam answers and an STT socket opens (both free). Then both sides go back to translating. If the host had paused, the outgoing side stays paused through Offline (their mic never goes into the call while paused).
+- **Device monitor:** a 1 s poll on a COM worker thread rather than `IMMNotificationClient` callbacks: endpoint state of the headphones, mute of the laptop speakers, the "Listening to" session scan, and the call app's own devices (§8). Simpler than COM callbacks, and well inside the 2 s the host would notice.
+- **Headphones gone:** both sides pause and a banner asks the host to reconnect; nothing is ever routed to the speakers. When they come back, a new output stream is opened. If that fails (PortAudio's device list can't be refreshed while other streams are open), the banner says to end and restart the call.
+- **Pause (F9)** pauses only the outgoing side, so the host still hears the other person translated.
+
 ---
 
 ## 8. Pre-call routing check (F20)
@@ -425,6 +439,8 @@ Mozhi cannot read the call app's own device settings directly, but it can **infe
 | Call app playing into `CABLE Input` | Warning: "Meet's speaker is set to CABLE Input. Set it to your laptop speakers." |
 
 The setup guide and the 30-second sound test cover the rest.
+
+**How it is built (Phase 4, `engine/precheck.py`):** `evaluate(facts)` holds the rules and is unit-tested with made-up device lists; `gather_facts()` reads Windows and Sarvam. The **key check translates "Hi" (2 characters, about ₹0.004)**: opening an STT socket is free but doesn't check the key (Sarvam accepts the socket and refuses a wrong key only later). The live window repeats the speakers, headphones and call-app checks every second during the call.
 
 ---
 
@@ -519,6 +535,8 @@ tests/                   # unit tests (glossary, numbers, routing table, gating)
   - "Listening to…" line
   - "Catching up…" state
   - Call history list
+
+**Built in Phase 4** (`mozhi/ui/`): `bridge.py` (the `Api` methods JS calls, an event pump thread that pushes events with `evaluate_js` so the engine never waits on the UI, and a caption mapper that turns pipeline events into one caption per turn), `soundtest.py` (voice preview, mic, call line, headphones tests), and `web/` (tokens, components, the main window and the live window). Design tokens follow DESIGN.md; fonts are bundled woff2 subsets (Latin, Tamil, Devanagari). The API key never goes to the page, only a masked form. Pages open in a normal browser with `?dev` and sample data, for design checks.
 
 **Screens and the requirements they cover**
 
@@ -626,6 +644,9 @@ Follows the PRD release plan, adjusted for the decisions above. Each phase ends 
 | Wired-jack users hear faint original audio | Accepted with a clear warning; recommend Bluetooth/USB |
 | Bluetooth headphone latency adds ~150–250 ms to what the host hears | Within budget; noted in the setup guide |
 | Some audio drivers behave differently with endpoint mute | Test B shows volume 0 works as a fallback; the pre-call check can use it if mute fails |
+| Voice catalogue | Only five Bulbul v4 Flash voices are confirmed (four Tamil-named, one en/hi); all are male. Female voices to be confirmed from Sarvam's catalogue for F14 |
+| Echo-gate threshold (0.55) | Set from synthetic tests; tune in a live speakerphone call |
+| Headphones reconnecting mid-call | A new stream is opened from PortAudio's cached device list; may fail for a Bluetooth device that changed index (then: end and restart the call). Test in Phase 4 failure tests |
 
 ---
 

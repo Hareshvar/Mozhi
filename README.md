@@ -6,7 +6,7 @@ Live two-way voice translation for desktop calls between English, Tamil and Hind
 - How it's built: [Architecture.md](Architecture.md)
 - Build plan: [Implementation.md](Implementation.md)
 
-**Status:** Phase 3 (two-way calls). A full two-way call runs from the terminal tool below, with captions for both sides and a saved transcript; the app window is still empty.
+**Status:** Phase 4 (the app). `python -m mozhi` opens the real app: a setup guide, Before the call (languages, pre-call check), Settings, and a compact live-call window with captions, Pause and End. Reliability is built in: Offline detection with pass-through, an echo-aware gate, and a device monitor. Live tests for Phase 4 are in progress.
 
 ## Requirements
 
@@ -116,4 +116,18 @@ In Meet: microphone = **CABLE Output**, speaker = the **laptop speakers**; mute 
 python tools\run_call.py --you en --them ta --headphones bluetooth
 ```
 
-Captions for both sides print as the call goes; Ctrl+C ends it. The transcript (`transcript.md`) and `metrics.json` are saved in `%APPDATA%\Mozhi\calls\<date_time>\`. Options: `--no-captions` skips the extra caption speech-to-text for the other side, `--no-echo-check` turns off the echo text check.
+Captions for both sides print as the call goes; Ctrl+C ends it. The app (`python -m mozhi`) runs the same call engine with a window; this tool stays as the debug view. The transcript (`transcript.md`) and `metrics.json` are saved in `%APPDATA%\Mozhi\calls\<date_time>\`. Options: `--no-captions` skips the extra caption speech-to-text for the other side, `--no-echo-check` turns off the echo text check, `--echo-gate auto|always|never` picks the echo gate (default `auto`: on only while echo is detected), `--no-tone` turns off the "Translating…" tone.
+
+## The app (Phase 4)
+
+```powershell
+python -m mozhi
+```
+
+- **Setup guide** (first run, or from Settings): API key, VB-CABLE, headphones, microphone, call-app settings, muting the laptop speakers, Do not disturb, voices, and a 30-second sound test.
+- **Before the call:** "You speak" / "They speak" (any two of English, Tamil, Hindi), a glossary for the call (saved; used from Phase 5), the pre-call check (pass / warn / block), and **Start translating**.
+- **Live window** (380 × 640, always on top; the main window hides): status pill (Listening, Translating…, Paused, Offline), timer, captions for both sides, warnings with one-click fixes, "Also hearing…", "Catching up…", Pause and End.
+- **Pause** stops listening to your mic and drops anything queued; nothing goes into the call. The other side keeps being translated to you.
+- **Offline:** if Sarvam stops answering (no transcript 2 s after a sentence, a network error, or a missed heartbeat), both sides switch to pass-through (your real voice into the call, theirs into your headphones) and switch back when Sarvam answers again.
+
+Fonts (Anek, Inter, JetBrains Mono, SIL Open Font License) are bundled in `mozhi/ui/web/fonts/`; nothing loads from the internet. To preview a page in a browser with sample data, open `mozhi/ui/web/index.html?dev` or `live.html?dev`.
