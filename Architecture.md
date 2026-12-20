@@ -1,0 +1,559 @@
+# Mozhi — Architecture
+
+Dec 20, 2026 · Companion to [Mozhi_PRD.md](Mozhi_PRD.md)
+
+This document describes how Mozhi is built: the audio routing, the translation pipelines, the turn-taking rules, the UI, storage, and how it all is packaged and tested. It covers every P0 and P1 requirement in the PRD for the Windows MVP.
+
+---
+
+## 1. Scope and source of truth
+
+The PRD defines *what* Mozhi does. This document defines *how*. It also records the decisions made after the PRD was written (Dec 20, 2026). Where the two differ, this document is newer; the PRD will be updated to match.
+
+**Decisions that change or extend the PRD**
+
+| Topic | PRD says | Decided |
+| --- | --- | --- |
+| Platform | Windows and Mac | **Windows 10 2004+ / Windows 11 only.** Mac is v2. |
+| Virtual audio | VB-Cable A + B (two cables) | **One free VB-CABLE** for the outgoing direction. Not bundled; the setup guide links to VB-Audio. VB-Cable A+B is not used. |
+| Incoming capture | Call app speaker → virtual cable 2 | **Windows per-process loopback** (exclude Mozhi's own process tree). Call app speaker = laptop speakers, **muted at the device**. |
+| Languages | Host speaks English; EN↔TA, EN↔HI; HI↔TA is P2 | **Either side picks English, Tamil or Hindi.** Any pair works, so Hindi ↔ Tamil (F15) moves into the build. |
+| UI | PySide (Qt) or local web page | **Local web page** in a desktop window (pywebview). |
+| Summary LLM | Sarvam-105B, or Gemini/Claude | **Sarvam**, behind a small interface so another provider (e.g. Groq) can be swapped in. |
+| Scope | P0 for MVP, P1 soon after | **All P0 and P1** by the end of the project. |
+
+---
+
+## 2. System overview
+
+Mozhi is one Python process. It owns two audio paths that run at the same time, a set of cloud calls to Sarvam, and a local web UI.
+
+```mermaid
+flowchart LR
+    subgraph Host laptop
+        MIC[Real microphone<br/>laptop or USB] --> OUT[Outgoing pipeline]
+        OUT --> CABLE_IN[VB-CABLE<br/>'CABLE Input']
+        CABLE_IN -.virtual wire.-> CABLE_OUT[VB-CABLE<br/>'CABLE Output']
+        CABLE_OUT --> APP[Call app<br/>Meet / Zoom / Teams / WhatsApp]
+        APP --> SPK[Laptop speakers<br/>MUTED at device]
+        APP -. process loopback<br/>before mute .-> IN[Incoming pipeline]
+        IN --> HP[Headphones<br/>Bluetooth or USB]
+        UI[Mozhi UI<br/>local web page] <--> CORE[Mozhi core]
+        CORE --- OUT
+        CORE --- IN
+    end
+    OUT <--> SARVAM[(Sarvam AI<br/>STT · Translate · TTS · LLM)]
+    IN <--> SARVAM
+    APP <--> NET((Internet)) <--> OTHER[Other person<br/>phone or laptop,<br/>nothing installed]
+```
+
+**What each side hears**
+
+- The **call app** only ever receives the translated voice (its microphone is `CABLE Output`).
+- The **host** only ever hears the translated reply (the call app plays into muted laptop speakers; Mozhi plays the translation into the headphones).
+- The **other person** joins the call as usual and installs nothing.
+
+---
+
+## 3. Audio routing (Windows)
+
+### 3.1 Outgoing: host → other person
+
+1. Mozhi opens the host's **real microphone** directly, by device name (never the Windows default, which may be set to `CABLE Output`).
+2. The outgoing pipeline translates each sentence and plays the voice into **`CABLE Input`**.
+3. In the call app, the microphone is set to **`CABLE Output`**. The call app hears nothing but the translation.
+
+### 3.2 Incoming: other person → host
+
+1. In the call app, the speaker is set to the **laptop's built-in speakers**.
+2. The host **mutes the laptop speakers at the device level** in Windows. Mute the device itself, not the app or session: session mute also silences the loopback capture.
+3. Mozhi captures the call audio with **per-process loopback**:
+   - `ActivateAudioInterfaceAsync` on `VAD\Process_Loopback`
+   - `AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK`, mode `PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE`, target = Mozhi's own PID
+   - Shared mode, `LOOPBACK | EVENTCALLBACK | AUTOCONVERTPCM`, 48 kHz 16-bit stereo, 20 ms buffer
+4. Process loopback taps each app's stream **before** the endpoint's volume and mute, so the muted speakers still deliver full-level audio to Mozhi.
+5. The incoming pipeline translates and plays the result **only to the headphones** (Mozhi's output device, chosen in Settings).
+
+Because the capture excludes Mozhi's own process tree, Mozhi never hears its own output. No echo loop can form inside the laptop.
+
+### 3.3 Known side effect: other apps are captured too
+
+Exclude mode captures **every** process except Mozhi: music, YouTube, Outlook dings, Windows notification sounds. MVP handling:
+
+- The setup guide asks the host to close other audio apps and turn on Windows **Do not disturb** during calls.
+- During a call, Mozhi checks the audio sessions every second (`IAudioSessionManager2` + per-session `IAudioMeterInformation` peak). If any process that is not a known call app (`chrome`, `msedge`, `firefox`, `Zoom`, `ms-teams`/`Teams`, `WhatsApp`) is producing sound, the call screen shows **"Listening to: Spotify, Outlook"**.
+- Windows reports sound per app, not per browser tab, so a second Chrome tab playing audio cannot be told apart from Meet. The setup guide covers this.
+- **Later improvement:** include mode targeting only the call app's process tree.
+
+### 3.4 Wired-headphone fallback
+
+With many wired 3.5 mm jacks, the headphones and the laptop speakers are **the same Windows endpoint**. Muting it would mute Mozhi too.
+
+- **Detection:** compare the endpoint ID of Mozhi's output device with the endpoint the host marked as "laptop speakers".
+- **Fallback:**
+  1. Leave the endpoint unmuted.
+  2. Turn the call app's **session volume down to 15%** (`ISimpleAudioVolume`).
+  3. Apply **+16.5 dB** (= 20·log10(1/0.15)) to the captured audio before VAD and STT, so recognition sees normal levels.
+- **Warning shown to the host:** "With wired headphones you'll hear the other person faintly under the translation. Use Bluetooth or USB headphones to hear only the translation."
+- Turning down Chrome for Meet turns down all Chrome tabs. Accepted for the MVP.
+- On call end, Mozhi restores the session volume to its earlier value.
+
+### 3.5 Microphone choice and Bluetooth hands-free
+
+If the host picks a Bluetooth headset's microphone, Windows switches the headset to its hands-free profile: mono, narrowband, and the English playback sounds muffled.
+
+- The setup guide says: use the **laptop's built-in mic or a USB headset mic**, not the Bluetooth headset mic.
+- **Detection:** a capture endpoint whose device enumerator is `BTHHFENUM` (Bluetooth hands-free), with a name check ("Hands-Free") as a backup. If one is selected as Mozhi's mic, Mozhi shows a warning in Settings and in the pre-call check.
+
+### 3.6 WhatsApp Desktop
+
+To be checked early in testing (release phase 4).
+
+- If WhatsApp has its own mic and speaker settings, it is configured like the other call apps.
+- If it follows the Windows defaults, the setup is:
+  - Windows **default** and **default communications** microphone = `CABLE Output`
+  - Windows **default** and **default communications** speaker = laptop speakers, muted
+  - Mozhi's own input and output are opened **by name** (real mic, headphones), so they are not affected by these defaults
+- Must be tested end to end: the other side hears the translation, the host hears only English.
+
+### 3.7 Audio formats
+
+| Stream | Captured / played as | Processed as |
+| --- | --- | --- |
+| Real mic | Device native (usually 48 kHz) | 16 kHz mono float for VAD and STT |
+| Process loopback | 48 kHz 16-bit stereo | Downmix → 16 kHz mono (and +16.5 dB in the wired fallback) |
+| TTS output | Sarvam's output rate | Resampled to the device rate (`CABLE Input` or headphones) |
+
+Resampling uses a high-quality polyphase resampler (`scipy.signal.resample_poly` or `soxr`).
+
+### 3.8 Routing test results (Dec 20, 2026, this laptop)
+
+Run with `tools/routing_tests.py`. A separate process played a -20 dBFS sine tone, standing in for the call app.
+
+| Test | Check | Result |
+| --- | --- | --- |
+| A | Laptop speakers muted at the device: does loopback still get full level? | **Pass.** −23.0 dBFS muted vs −23.0 dBFS unmuted |
+| B | Volume 0 instead of mute | **Pass.** −23.0 dBFS (usable backup) |
+| C | Translation plays in the headphones while speakers stay muted | **Not run yet.** Needs headphones |
+| D | Mozhi's own output never in the capture | **Pass.** Mozhi's tone −143.5 dBFS (absent); the call tone was present. The opposite check (capturing only Mozhi) saw Mozhi's tone at −23.0 dBFS |
+| Wired fallback | Session at 15% → captured level | −39.5 dBFS; +16.5 dB restores it (matches theory) |
+
+**Still to do:** repeat A and D with real Meet audio, and run C with Bluetooth and USB headphones.
+
+---
+
+## 4. Translation pipelines
+
+Both directions use the same pipeline class, set up with a source language, a target language, an input stream and an output device.
+
+```
+audio frames → resample → VAD segmenter → recognise (+ translate) → glossary → number check → TTS → playback
+                                                       │
+                                                       └→ captions, transcript, metrics
+```
+
+### 4.1 Language routing
+
+The host picks **You speak** and the other side's **They speak** from English, Tamil and Hindi; the two must differ. Each direction picks its steps from one rule:
+
+> If the target is English, use Sarvam's one-step **speech-to-text-translate**. Otherwise use **speech-to-text** in the source language, then **Translate** to the target.
+
+| Host speaks | They speak | Outgoing (host → them) | Incoming (them → host) |
+| --- | --- | --- | --- |
+| English | Tamil | STT (en) → Translate en→ta → TTS ta | STT-translate (ta→en) → TTS en |
+| English | Hindi | STT (en) → Translate en→hi → TTS hi | STT-translate (hi→en) → TTS en |
+| Tamil | English | STT-translate (ta→en) → TTS en | STT (en) → Translate en→ta → TTS ta |
+| Hindi | English | STT-translate (hi→en) → TTS en | STT (en) → Translate en→hi → TTS hi |
+| Tamil | Hindi | STT (ta) → Translate ta→hi → TTS hi | STT (hi) → Translate hi→ta → TTS ta |
+| Hindi | Tamil | STT (hi) → Translate hi→ta → TTS ta | STT (ta) → Translate ta→hi → TTS hi |
+
+Hindi ↔ Tamil uses Sarvam Translate directly, with no English in the middle.
+
+Even when STT-translate is used, the original-language text is still needed for captions and the transcript. If the one-step mode does not return it, a plain STT call runs in parallel on the same audio. It feeds only the captions, so it does not add to the delay of the voice.
+
+### 4.2 Sarvam services
+
+| Step | Service | Notes |
+| --- | --- | --- |
+| Speech-to-text | Sarvam **Saaras**, streaming WebSocket | Indian accents, code-mixing (Hinglish, Tanglish) |
+| Speech-to-text-translate | Saaras **translate mode** | Speech straight to English text |
+| Translate | Sarvam **Translate** (Mayura / Sarvam-Translate) | Any pair among en, ta, hi |
+| Text-to-speech | **Bulbul v4 Flash**, streaming | First audio in under 250 ms; voice chosen per language |
+| After-call summary | **Sarvam LLM** (Sarvam-105B) | After the call only, never in the live path |
+
+The exact endpoints, parameters and language codes will be confirmed against Sarvam's docs once the API key exists. All Sarvam calls sit behind one client module (`mozhi/sarvam/`), so the rest of the app does not depend on Sarvam's API shapes.
+
+### 4.3 Streaming strategy
+
+- **STT:** a WebSocket session opens when VAD detects speech starting. Frames are streamed while the person speaks. On end-of-turn, Mozhi sends a flush/end signal and waits for the final transcript. Most of the recognition happens *during* speech, so little is left after the pause.
+- **Translate:** one request per finished sentence.
+- **TTS:** streamed. Playback starts on the first audio chunk, not after the whole clip.
+- **Connections** are kept warm (one HTTP session, WebSocket opened at call start) to avoid handshake delay on each turn.
+
+### 4.4 Latency budget (target: voice starts within 3 s, 90% of turns)
+
+| Stage | Budget |
+| --- | --- |
+| End-of-turn silence (VAD) | 0.7 s |
+| Final STT result after flush | ≤ 0.6 s |
+| Translate | ≤ 0.5 s |
+| TTS first audio | ≤ 0.3 s |
+| Resample, queue, device buffer | ≤ 0.2 s |
+| **Total** | **≤ 2.3 s**, leaving ~0.7 s for network spikes |
+
+Every turn logs timestamps (speech end, STT final, translate done, TTS first byte, playback start) so the metric in the PRD can be measured.
+
+---
+
+## 5. Turn-taking and gating
+
+### 5.1 Voice activity detection
+
+- **Silero VAD**, ONNX model run with `onnxruntime` (no PyTorch in the shipped app). 16 kHz, 512-sample (32 ms) frames.
+- **Start of speech:** probability ≥ 0.5 for 3 frames running (~100 ms), with 300 ms of pre-roll kept so the first word isn't clipped.
+- **End of turn:** below the threshold for **0.7 s**.
+- **Long turns, sentence by sentence:** after 8 s of continuous speech, the next pause of ≥ 300 ms cuts a segment. STT sentence boundaries are used when the stream provides them.
+- One VAD instance per direction.
+
+### 5.2 Gating rules
+
+| Rule | Why |
+| --- | --- |
+| **Ignore incoming capture while Mozhi plays Tamil/Hindi (or any outgoing voice) into the call, plus a ~1 s tail** | If the other person is on speakerphone, Mozhi's voice can leak into their mic and come back through the call. Without the gate, Mozhi would translate its own translation. The tail covers network delay. |
+| **Queue, don't drop, incoming speech while English plays in the headphones** | The other person may keep talking. Their words are kept and translated in order. |
+| **Queue cap: ~30 s of speech** | If the queue backs up, the UI shows "Catching up…". Above the cap, the oldest *untranslated audio* is summarised as "[missed speech]" in the captions rather than played very late. |
+| **Pause button (F9)** | Stops sending translated audio into the call. The host can talk to someone in the room without it reaching the call. |
+
+There is no gate needed for Mozhi's own English playback: process loopback already excludes Mozhi's output (test D).
+
+### 5.3 Per-direction state machine
+
+```mermaid
+stateDiagram-v2
+    [*] --> Idle
+    Idle --> Listening: speech start (VAD)
+    Listening --> Processing: 0.7 s silence / sentence cut
+    Processing --> Speaking: TTS first audio
+    Speaking --> Idle: playback done
+    Speaking --> Processing: next queued segment
+    Idle --> Paused: host presses Pause
+    Paused --> Idle: host resumes
+    Processing --> Offline: service error / timeout
+    Offline --> Idle: service back
+```
+
+The incoming direction also has a **Gated** flag. While the flag is set, captured frames are dropped before VAD. It is set while the outgoing direction is *Speaking*, and for 1 s after.
+
+---
+
+## 6. Feature modules
+
+### 6.1 Glossary (F10)
+
+- Stored in `glossary.json`. It holds a saved list (applied to every call) plus per-call words added on the "Before the call" screen.
+- **Before translation:** each glossary term in the source text is replaced with a placeholder token that the translator leaves alone (for example `⟦G1⟧`). Matching is case-insensitive, on whole words, longest term first.
+- **After translation:** placeholders are swapped back to the original term.
+- **TTS:** terms are passed through as written. If Bulbul mispronounces a term, an optional "say it as" spelling can be stored next to it.
+- If Sarvam Translate's own glossary or "do not translate" support turns out to be reliable, it replaces the placeholder method behind the same interface.
+
+### 6.2 Number read-back (F11)
+
+**Detection.** On every turn, Mozhi pulls numbers, units, prices and dates from both the source text and the translation:
+- Digits, Indian grouping (1,20,000), lakh and crore, and words in English, Tamil and Hindi
+- Currency (₹, rupees, ரூபாய், रुपये)
+- Units: units, pieces, boxes, kg, tonnes, mm, m, ft, pallets
+- Dates and times, including relative ones ("tomorrow", "Friday")
+
+All values are normalised to a canonical form (`1200 units`, `₹485`, `2026-12-24`, `10:00`).
+
+**Cross-check.** If the source and translation disagree on a value, the turn is flagged and the number chip shows a warning outline.
+
+**Numbers the other side says.** A read-back card appears for the host: "Did they say **1,200 units**?"
+- **Correct** marks the number as confirmed.
+- **Repeat** speaks a short request into the call, in the other person's language, asking them to repeat the number.
+
+**Numbers the host says.** After the translated sentence, Mozhi speaks a short confirmation question to the other side in their language: "1,200 units by 15 January — correct?"
+
+**After the call.** Confirmed and flagged numbers are stored with the turn and listed in the summary.
+
+**Guardrail from the PRD.** A setting turns on read-back for every turn that contains a number, not just the highlighted ones.
+
+### 6.3 "Translating…" cue (F13)
+
+- **On screen:** a status pill ("Translating…") with a kolam-loop loader.
+- **For the other person**, who can't see the screen: a short, soft tone (about 150 ms) is played into `CABLE Input` when Mozhi starts processing the host's turn. They know a translation is on the way. It can be turned off in Settings.
+
+### 6.4 Consent intro line (F22, from PRD risks)
+
+At call start, Mozhi speaks one line into the call in the other person's language: "This call is being translated by Mozhi." It is pre-generated with TTS and cached per language and voice, so it plays instantly.
+
+### 6.5 Voice choice (F14)
+
+- In Settings, the host picks one voice per language (male or female) from Bulbul's catalogue, with a preview button.
+- Defaults are chosen during setup.
+- Voice IDs are stored in settings; the list is fetched or hard-coded from Sarvam's documented catalogue.
+
+### 6.6 After-call summary (F12)
+
+1. On **End**, the transcript (both languages, with speaker labels, times and confirmed numbers) is sent to the Sarvam LLM.
+2. The LLM returns **structured JSON**:
+   ```json
+   {
+     "decisions":    [{"text": "...", "text_other": "..."}],
+     "numbers":      [{"label": "...", "value": "...", "confirmed": true}],
+     "action_items": [{"text": "...", "text_other": "...", "owner": "...", "due": "YYYY-MM-DD"}]
+   }
+   ```
+3. Numbers in the summary are checked against the numbers found by the read-back module. Any disagreement is flagged, never silently replaced.
+4. **Copy for WhatsApp** builds plain text with simple `*bold*` headings, in English followed by the other language.
+5. The summary step sits behind a `SummaryProvider` interface: Sarvam by default, Groq or another provider as a drop-in.
+
+### 6.7 Captions and transcript (F7)
+
+- Each finished turn is pushed to the UI as one caption: speaker, time, original text, translation, number chips.
+- Partial STT results can be shown in a faded style while the person is still speaking.
+- The transcript is written to disk as the call goes. A crash loses at most the current turn.
+
+---
+
+## 7. Reliability and failure handling (F21)
+
+| Failure | Detected by | What Mozhi does |
+| --- | --- | --- |
+| Sarvam slow or down | No STT final within 2 s of the flush, HTTP or WebSocket error, or missed heartbeat | Status pill → **Offline** within 2 s. **Pass-through:** the real mic is routed straight to `CABLE Input`, and the captured call audio straight to the headphones, so the call is never silent. Mozhi retries in the background with backoff and switches back automatically. |
+| Network loss | Same as above | Same as above |
+| VB-CABLE missing | Device check at launch and before each call | Pre-call check blocks start and links to the setup step |
+| Headphones disconnected mid-call | Device-change notification (`IMMNotificationClient`) | Translation pauses and a banner asks the host to reconnect. It never falls back to the laptop speakers, which would leak sound into the mic. |
+| Laptop speakers unmuted mid-call | Endpoint volume notification | Banner: "Your laptop speakers are on. The other person's voice may be heard in the room." One-click re-mute |
+| Loopback activation fails (old Windows build) | Error at activation | Setup states Windows 10 2004+ is needed; blocks start |
+| Bluetooth hands-free mic selected | Enumerator check | Warning, with a one-click switch to the built-in mic |
+
+Pass-through and the warning flow are tested by killing the network during a test call.
+
+---
+
+## 8. Pre-call routing check (F20)
+
+Runs when the host presses **Start translating**, and from Settings. Each item is pass, warn or block:
+
+| Check | Fail state |
+| --- | --- |
+| VB-CABLE (`CABLE Input`, `CABLE Output`) present | Block |
+| Mozhi output device present and not the laptop speakers | Block |
+| Laptop speakers endpoint muted | Warn, with a one-click mute |
+| Headphones and speakers are the same endpoint | Warn, and use the wired fallback (3.4) |
+| Mozhi mic is a Bluetooth hands-free endpoint | Warn |
+| Other apps producing sound | Warn, listing them |
+| Sarvam key present and valid (cheap test call) | Block |
+| Windows build supports process loopback | Block |
+
+Mozhi cannot read the call app's own device settings. The setup guide and the 30-second sound test cover that part.
+
+---
+
+## 9. Setup guide (F8)
+
+Shown on first run; can be reopened from Settings. Steps:
+
+1. **Sarvam API key.** Paste the key; Mozhi checks it.
+2. **Install VB-CABLE.** A button opens VB-Audio's download page. Mozhi checks for the device and ticks the step when it appears. VB-CABLE is not bundled.
+3. **Headphones.** Connect Bluetooth or USB headphones and pick them as Mozhi's output. Mozhi warns about the wired 3.5 mm case.
+4. **Microphone.** Pick the laptop's built-in mic or a USB headset mic. Don't use a Bluetooth headset mic.
+5. **Call app settings.** One screen each for Meet, Zoom, Teams and WhatsApp Desktop: mic = `CABLE Output`, speaker = laptop speakers.
+6. **Mute the laptop speakers** at the device (one-click button), not the app.
+7. **During calls:** close other audio apps and turn on Do not disturb.
+8. **Voices.** Pick a voice per language, with a preview.
+9. **30-second sound test:**
+   - The host says one sentence and sees the caption.
+   - Mozhi plays a line into `CABLE Input` and checks the level.
+   - Mozhi plays an English line in the headphones; the host confirms they heard it there and not from the speakers.
+
+Target: under 10 minutes for a non-technical user.
+
+---
+
+## 10. Application structure
+
+### 10.1 Process and threads
+
+| Thread / task | Work |
+| --- | --- |
+| UI thread | pywebview window(s); the JS ↔ Python bridge |
+| Mic capture | `sounddevice` input callback → ring buffer |
+| Loopback capture | Process-loopback COM thread (MTA) → ring buffer |
+| Engine (asyncio loop) | VAD, Sarvam WebSocket/HTTP calls, glossary, numbers, gating, queues |
+| Playback × 2 | `sounddevice` output streams for `CABLE Input` and the headphones, fed from queues |
+| Monitor | Device/endpoint notifications, the "listening to" session scan (1 Hz) |
+
+Audio callbacks only copy frames into lock-free ring buffers; all other work happens on the engine loop, so a slow network call never causes audio glitches.
+
+### 10.2 Proposed code layout
+
+```
+mozhi/
+  app.py                 # entry point: starts engine + UI
+  config.py              # settings load/save, paths
+  secrets.py             # API key encrypted with Windows DPAPI
+  audio/
+    devices.py           # enumerate endpoints, mute/volume, same-endpoint, BT hands-free detection
+    process_loopback.py  # VAD\Process_Loopback capture (COM)
+    mic.py               # real-mic capture
+    playback.py          # output streams for CABLE Input and headphones
+    sessions.py          # session scan ("listening to"), session ducking
+    resample.py
+  engine/
+    vad.py               # Silero ONNX wrapper + segmenter
+    pipeline.py          # one direction: segment → recognise → translate → speak
+    routing.py           # language-pair → steps (section 4.1)
+    gating.py            # echo gate, English queue, pause
+    session.py           # a call: both pipelines, transcript, metrics
+  sarvam/
+    client.py            # STT stream, STT-translate, Translate, TTS stream, LLM
+  features/
+    glossary.py
+    numbers.py           # extraction, normalisation, cross-check
+    summary.py           # SummaryProvider + Sarvam implementation
+    cues.py              # translating tone, consent line cache
+  storage/
+    calls.py             # transcripts, summaries, call history
+  ui/
+    web/                 # HTML/CSS/JS, bundled fonts and icons (no CDN)
+    bridge.py            # Python API exposed to JS; event push to JS
+tools/
+  routing_tests.py       # tests A–D
+tests/                   # unit tests (glossary, numbers, routing table, gating)
+```
+
+### 10.3 UI
+
+- **pywebview** with the Edge WebView2 runtime (built into Windows 11; the installer adds it on Windows 10 if missing).
+- Two windows:
+  - **Main window, 1280 × 800:** Setup, Before the call, After the call, History, Settings.
+  - **Compact live-call window, 380 × 640:** stays on top of the call app. The main window hides during a call.
+- The front end is plain HTML, CSS and JS, built from the design system in `stitch_mozhi_live_voice_translator/`: ink and parchment colours, Anek, Inter and JetBrains Mono. Fonts and icons are **bundled locally**, not loaded from a CDN. The mockups are a visual reference; behaviour follows the PRD.
+- **Bridge:**
+  - JS calls Python through `window.pywebview.api` (start call, pause, end, save settings, copy summary).
+  - Python pushes events to JS (`caption`, `status`, `readback`, `listening_to`, `warning`) through `evaluate_js`.
+- **Screens beyond the mockups**, designed in the same style:
+  - API key entry
+  - Pre-call check results
+  - Headphone, wired and Bluetooth-mic warnings
+  - Offline / pass-through banner
+  - "Listening to…" line
+  - "Catching up…" state
+  - Call history list
+
+**Screens and the requirements they cover**
+
+| Screen | Covers |
+| --- | --- |
+| Setup (first run) | F8, F19 (API key), F14 (default voices) |
+| Before the call | F6 language pickers, F10 per-call glossary, F20 pre-call check |
+| Live call (compact) | F7 captions, F9 pause, F11 read-back card, F13 status, F21 offline banner, "Listening to…" |
+| After the call | F12 summary (language toggle, Copy for WhatsApp, Save transcript) |
+| History | F23 past calls |
+| Settings | F14 voices, F10 saved glossary, devices, F24 dark mode, privacy, API key |
+
+---
+
+## 11. Storage, privacy and security
+
+All data stays on the laptop, under `%APPDATA%\Mozhi\`:
+
+```
+settings.json          # languages, devices, voices, toggles (no secrets)
+secrets.bin            # Sarvam key, encrypted with Windows DPAPI (current user)
+glossary.json          # saved glossary
+calls/
+  2026-12-24_1030/
+    transcript.md      # both languages, speakers, times, number flags
+    summary.json       # structured summary
+    metrics.json       # per-turn timestamps, no audio
+logs/
+  mozhi.log            # rotating; never contains audio or the API key
+```
+
+- **No audio is ever written to disk.** Audio lives only in memory buffers and is sent to Sarvam for processing.
+- The API key never appears in settings, logs, or anything shared.
+- Transcripts and summaries are saved only on the host's laptop (PRD privacy requirement). "Save transcript" lets the host export a copy wherever they choose.
+- The other side is told by the consent line (6.4).
+
+---
+
+## 12. Metrics and logging
+
+To measure the PRD's success metrics, each call writes `metrics.json`:
+
+| PRD metric | Source |
+| --- | --- |
+| Turn delay < 3 s for 90% of turns | Per-turn timestamps (4.4) |
+| Number accuracy 95%+ | Number check flags + host's Correct/Repeat clicks |
+| Host-noticed error rate < 1 in 10 | A "flag this turn" action on each caption |
+| Summary shared 60%+ | Copy-button clicks |
+| Cost per 5-minute call < ₹25 | STT seconds and TTS/Translate characters counted per call, multiplied by Sarvam's price list |
+
+Listener-understood and comfort scores come from the post-call form, outside the app.
+
+**Cost guard (PRD risk):** an optional per-call and per-month character/minute cap in Settings. Near the cap Mozhi warns; at the cap it switches to pass-through.
+
+---
+
+## 13. Packaging and install
+
+- **PyInstaller**, one-folder build, wrapped in a Windows installer (Inno Setup).
+- Bundled:
+  - Python runtime, `onnxruntime`, Silero VAD ONNX model, `numpy`, `scipy`/`soxr`, `sounddevice` (PortAudio), `comtypes`, `pycaw`, `pywebview`
+  - Front-end files and fonts
+- Not bundled: **VB-CABLE** (link out), and the **WebView2 runtime** (installer checks and installs it if missing).
+- Leave out PyTorch to keep the installer small; use the ONNX version of Silero.
+
+---
+
+## 14. Testing strategy
+
+| Level | What |
+| --- | --- |
+| Routing tests (A–D) | `tools/routing_tests.py`. Rerun with real Meet audio and with Bluetooth, USB and wired headphones. |
+| Unit tests | Language routing table; glossary placeholders round-trip; number extraction and normalisation in en/ta/hi; gating rules and queue cap; summary JSON parsing |
+| Pipeline tests | Pre-recorded clips (English, Tamil, Hindi, code-mixed, number-heavy) played through the pipeline offline. Check transcript, translation numbers and latency. |
+| Call-app matrix | Meet (Chrome, Edge), Zoom, Teams, WhatsApp Desktop × Bluetooth / USB / wired headphones |
+| Failure tests | Pull the network mid-call; unplug headphones; unmute speakers; start Spotify mid-call |
+| Field tests | 5 real calls with supervisors and vendors (PRD release step 6) |
+
+---
+
+## 15. Build phases
+
+Follows the PRD release plan, adjusted for the decisions above. Each phase ends with its exit check.
+
+| Phase | Work | Requirements | Exit check |
+| --- | --- | --- | --- |
+| 1. Routing proof | Process loopback, device helpers, tests A–D with real Meet and headphones | F1, F3 capture, F4 | A, C, D pass with real Meet |
+| 2. Outgoing | Mic → VAD → STT → Translate → TTS → CABLE Input; minimal debug window | F1, F2, F5, F6 | Friend hears understandable Tamil within 3 s |
+| 3. Incoming | Loopback → VAD → STT-translate → TTS → headphones; gating and queue; captions | F3, F5, F7 | 5-minute two-way call on Meet |
+| 4. All language pairs, apps, core UI | Routing table for all 6 directions; Zoom/Teams/WhatsApp; setup guide; pre-call check; pause; status cue; offline pass-through; API key | F6, F8, F9, F13, F15, F19, F20, F21 | Setup under 10 min; failure tests pass |
+| 5. P1 features | Glossary, number read-back, summary, voice choice, consent line, history, dark mode | F10–F12, F14, F22–F24 | Number accuracy ≥ 95% on test clips |
+| 6. Package and field test | Installer; 5 real calls; metrics; fixes; demo video | All | 5 of 5 calls completed without a translator |
+
+---
+
+## 16. Open items and risks
+
+| Item | Plan |
+| --- | --- |
+| Exact Sarvam endpoints, language codes, voice IDs and streaming behaviour | Confirm once the API key exists; isolated in `mozhi/sarvam/` |
+| Whether STT-translate also returns the original-language text | If not, run a parallel caption-only STT call (4.1) |
+| WhatsApp Desktop device handling | Test in phase 4 (3.6) |
+| Exclude-mode loopback picks up other apps | Setup guidance + "Listening to" line now; include mode later |
+| Wired-jack users hear faint original audio | Accepted with a clear warning; recommend Bluetooth/USB |
+| Bluetooth headphone latency adds ~150–250 ms to what the host hears | Within budget; noted in the setup guide |
+| Some audio drivers behave differently with endpoint mute | Test B shows volume 0 works as a fallback; the pre-call check can use it if mute fails |
+
+---
+
+## 17. Later (v2 and beyond)
+
+- **macOS** (BlackHole + an equivalent of process loopback).
+- **Include-mode loopback** on the call app only.
+- English ↔ **Mandarin** with a second speech provider behind the same `sarvam/`-style interface.
+- Simultaneous mode, own-voice option, Chrome extension, team glossaries, as in the PRD.

@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Mozhi</title>
+  <style>
+    /* Placeholder tokens from DESIGN.md; the full token set arrives in Phase 4. */
+    :root {
+      --background: #F4EADB;
+      --surface: #FBF5EC;
+      --text: #4A2E1A;
+      --text-muted: #8C6D55;
+      --border: #C9B49C;
+    }
+    html, body { height: 100%; margin: 0; }
+    body {
+      background: var(--background);
+      color: var(--text);
+      font-family: "Segoe UI", system-ui, sans-serif;
+      display: grid;
+      place-items: center;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 40px 56px;
+      text-align: center;
+    }
+    h1 { margin: 0 0 8px; font-size: 40px; letter-spacing: 0.02em; }
+    p { margin: 0; color: var(--text-muted); }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Mozhi · மொழி</h1>
+    <p>Phase 0 — the window works. Translation arrives in later phases.</p>
+  </div>
+</body>
+</html>

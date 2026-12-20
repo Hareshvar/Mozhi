@@ -1,0 +1,295 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Welcome and setup — Mozhi</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'ink': '#4A2E1A',
+        'parchment': '#F4EADB',
+        'ink-80': '#6B4A33',
+        'ink-60': '#8C6D55',
+        'ink-30': '#C9B49C',
+        'ink-10': '#E8DAC5',
+        'parchment-deep': '#EADCC6',
+        'light-background': '#F4EADB',
+        'light-surface': '#FBF5EC',
+        'light-text': '#4A2E1A',
+        'light-text-muted': '#8C6D55',
+        'light-border': '#C9B49C',
+        'light-accent': '#4A2E1A',
+        'light-on-accent': '#F4EADB',
+        'dark-background': '#2A1A0F',
+        'dark-surface': '#3A2516',
+        'dark-text': '#F4EADB',
+        'dark-text-muted': '#C9B49C',
+        'dark-border': '#6B4A33',
+        'dark-accent': '#F4EADB',
+        'dark-on-accent': '#2A1A0F',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'md': '12px',
+        'lg': '20px',
+        'pill': '999px',
+      },
+      spacing: {
+        'base': '8px',
+        'xs': '4px',
+        'sm': '8px',
+        'md': '16px',
+        'lg': '24px',
+        'xl': '40px',
+      },
+      fontFamily: {
+        'display': ['"Anek Latin"', 'sans-serif'],
+        'headline': ['"Anek Latin"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'caption': ['"Anek Devanagari"', 'sans-serif'],
+        'number': ['"JetBrains Mono"', 'sans-serif'],
+      },
+      fontSize: {
+        'display': ['40px', { lineHeight: '1.1', letterSpacing: '-0.01em', fontWeight: '600' }],
+        'headline': ['24px', { lineHeight: '1.25', fontWeight: '600' }],
+        'title': ['16px', { lineHeight: '1.4', fontWeight: '600' }],
+        'body': ['14px', { lineHeight: '1.55', fontWeight: '400' }],
+        'label': ['12px', { lineHeight: '1.3', letterSpacing: '0.04em', fontWeight: '500' }],
+        'caption-tamil': ['18px', { lineHeight: '1.6', fontWeight: '500' }],
+        'caption-hindi': ['18px', { lineHeight: '1.6', fontWeight: '500' }],
+        'caption-english': ['17px', { lineHeight: '1.6', fontWeight: '400' }],
+        'number': ['16px', { lineHeight: '1.4', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '150ms',
+        'caption-in': '220ms',
+        'kolam-loader': '1600ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'caption-in': '0ms',
+        'kolam-loader': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'caption-in': 'ease-out',
+        'kolam-loader': 'ease-in-out',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Anek+Latin:wght@600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Anek+Tamil:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Anek+Devanagari:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600&amp;display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>document.addEventListener('DOMContentLoaded', () => lucide.createIcons());</script>
+</head>
+<body class="bg-light-background text-light-text font-body min-h-[1024px] relative overflow-x-hidden pb-6" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <!-- Subtle Kolam dot grid background (empty area texture only) -->
+  <div class="pointer-events-none fixed inset-0 opacity-20" aria-hidden="true">
+    <svg class="w-full h-full" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <pattern id="kolam-dots" x="0" y="0" width="32" height="32" patternUnits="userSpaceOnUse">
+          <circle cx="16" cy="16" r="1.25" fill="#8C6D55"></circle>
+        </pattern>
+      </defs>
+      <rect width="100%" height="100%" fill="url(#kolam-dots)"></rect>
+    </svg>
+  </div>
+
+  <!-- Continuous Kolam loop accent in top-right corner -->
+  <div class="pointer-events-none fixed top-8 right-10 opacity-25" aria-hidden="true">
+    <svg width="120" height="120" viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <circle cx="30" cy="30" r="2" fill="#4A2E1A"></circle>
+      <circle cx="60" cy="30" r="2" fill="#4A2E1A"></circle>
+      <circle cx="90" cy="30" r="2" fill="#4A2E1A"></circle>
+      <circle cx="30" cy="60" r="2" fill="#4A2E1A"></circle>
+      <circle cx="60" cy="60" r="2" fill="#4A2E1A"></circle>
+      <circle cx="90" cy="60" r="2" fill="#4A2E1A"></circle>
+      <circle cx="30" cy="90" r="2" fill="#4A2E1A"></circle>
+      <circle cx="60" cy="90" r="2" fill="#4A2E1A"></circle>
+      <circle cx="90" cy="90" r="2" fill="#4A2E1A"></circle>
+      <path d="M60 14 C76 14 76 46 60 46 C44 46 44 14 60 14 Z M60 74 C76 74 76 106 60 106 C44 106 44 74 60 74 Z M14 60 C14 44 46 44 46 60 C46 76 14 76 14 60 Z M74 60 C74 44 106 44 106 60 C106 76 74 76 74 60 Z" stroke="#6B4A33" stroke-width="1.25"></path>
+    </svg>
+  </div>
+
+  <div class="relative z-10 max-w-5xl mx-auto min-h-[1024px] p-xl flex flex-col justify-between gap-xl" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Header & Hero -->
+    <header class="flex flex-col gap-md pt-md">
+      <div class="flex items-baseline gap-sm">
+        <span class="font-display text-headline text-ink" data-design-text-token="headline">Mozhi</span>
+        <span class="font-caption text-body text-ink-80" data-design-text-token="body">மொழி</span>
+      </div>
+
+      <div class="flex flex-col gap-sm max-w-2xl">
+        <h1 class="font-display text-display text-ink text-balance" data-design-text-token="display">
+          Speak your language. Be heard in theirs.
+        </h1>
+        <p class="font-body text-body text-ink-80 text-pretty max-w-prose" data-design-text-token="body">
+          A quiet desktop translator for English, Hindi (हिन्दी), and Tamil (தமிழ்) that sits beside Google Meet, Zoom, or Teams.
+        </p>
+      </div>
+
+      <!-- Thin double border rule -->
+      <div class="flex flex-col gap-1 pt-sm" aria-hidden="true">
+        <div class="border-t border-ink-30"></div>
+        <div class="border-t border-ink-30"></div>
+      </div>
+    </header>
+
+    <!-- 4-step setup checklist -->
+    <main class="flex flex-col gap-md">
+      <div class="flex items-center justify-between">
+        <h2 class="font-title text-title text-ink" data-design-text-token="title">Four steps before your first call</h2>
+        <span class="font-label text-label text-ink-80 tabular-nums" data-design-text-token="label">1 of 4 ready</span>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-md items-stretch">
+
+        <!-- Step 1 -->
+        <article data-component-id="card-setup-step-1" data-component-type="card" data-component-variant="outlined" class="bg-light-surface border border-ink-30 rounded-md p-lg flex flex-col justify-between gap-md h-full">
+          <div class="flex flex-col gap-sm">
+            <div class="flex items-center justify-between gap-sm">
+              <span class="inline-flex items-center gap-xs bg-ink text-parchment font-label text-label rounded-pill px-3 py-1" data-design-text-token="label">
+                <i data-lucide="check" class="w-3.5 h-3.5" stroke-width="1.5" aria-hidden="true"></i>
+                Step 1 · Installed
+              </span>
+              <div class="w-10 h-10 rounded-sm bg-parchment-deep border border-ink-30 flex items-center justify-center text-ink" aria-hidden="true">
+                <i data-lucide="cable" class="w-5 h-5" stroke-width="1.5"></i>
+              </div>
+            </div>
+            <h3 class="font-title text-title text-ink" data-design-text-token="title">Install audio cables</h3>
+            <p class="font-body text-body text-ink-80 text-pretty" data-design-text-token="body">
+              Virtual microphone and speaker drivers are installed so Mozhi can route translated speech into your call.
+            </p>
+          </div>
+          <div class="flex items-center justify-between pt-xs border-t border-ink-10">
+            <span class="font-label text-label text-ink-80" data-design-text-token="label">Mozhi Mic &amp; Speaker ready</span>
+            <button type="button" class="inline-flex items-center justify-center gap-xs bg-transparent text-ink border border-ink-30 font-label text-label rounded-pill px-md py-sm hover:bg-ink-10 transition-colors duration-state-change">
+              <span data-design-text-token="label">Test sound</span>
+            </button>
+          </div>
+        </article>
+
+        <!-- Step 2 -->
+        <article data-component-id="card-setup-step-2" data-component-type="card" data-component-variant="outlined" class="bg-light-surface border border-ink-30 rounded-md p-lg flex flex-col justify-between gap-md h-full">
+          <div class="flex flex-col gap-sm">
+            <div class="flex items-center justify-between gap-sm">
+              <span class="inline-flex items-center gap-xs bg-ink-10 text-ink font-label text-label rounded-pill px-3 py-1" data-design-text-token="label">
+                Step 2
+              </span>
+              <div class="w-10 h-10 rounded-sm bg-parchment-deep border border-ink-30 flex items-center justify-center text-ink" aria-hidden="true">
+                <i data-lucide="audio-lines" class="w-5 h-5" stroke-width="1.5"></i>
+              </div>
+            </div>
+            <h3 class="font-title text-title text-ink" data-design-text-token="title">Choose voices</h3>
+            <p class="font-body text-body text-ink-80 text-pretty" data-design-text-token="body">
+              Pick calm, natural voices for English, Hindi (हिन्दी), and Tamil (தமிழ்) so both sides sound clear.
+            </p>
+          </div>
+          <div class="flex items-center justify-between pt-xs border-t border-ink-10">
+            <span class="font-label text-label text-ink-80" data-design-text-token="label">3 languages configured</span>
+            <button type="button" class="inline-flex items-center justify-center gap-xs bg-transparent text-ink border border-ink-30 font-label text-label rounded-pill px-md py-sm hover:bg-ink-10 transition-colors duration-state-change">
+              <span data-design-text-token="label">Test sound</span>
+            </button>
+          </div>
+        </article>
+
+        <!-- Step 3 -->
+        <article data-component-id="card-setup-step-3" data-component-type="card" data-component-variant="outlined" class="bg-light-surface border border-ink-30 rounded-md p-lg flex flex-col justify-between gap-md h-full">
+          <div class="flex flex-col gap-sm">
+            <div class="flex items-center justify-between gap-sm">
+              <span class="inline-flex items-center gap-xs bg-ink-10 text-ink font-label text-label rounded-pill px-3 py-1" data-design-text-token="label">
+                Step 3
+              </span>
+              <div class="w-10 h-10 rounded-sm bg-parchment-deep border border-ink-30 flex items-center justify-center text-ink" aria-hidden="true">
+                <i data-lucide="video" class="w-5 h-5" stroke-width="1.5"></i>
+              </div>
+            </div>
+            <h3 class="font-title text-title text-ink" data-design-text-token="title">Set up your call app</h3>
+            <p class="font-body text-body text-ink-80 text-pretty" data-design-text-token="body">
+              In Google Meet, Zoom, or Teams, select Mozhi Mic as your microphone and Mozhi Speaker as your output.
+            </p>
+          </div>
+          <div class="flex items-center justify-between pt-xs border-t border-ink-10">
+            <span class="font-label text-label text-ink-80" data-design-text-token="label">Meet, Zoom, Teams</span>
+            <button type="button" class="inline-flex items-center justify-center gap-xs bg-transparent text-ink border border-ink-30 font-label text-label rounded-pill px-md py-sm hover:bg-ink-10 transition-colors duration-state-change">
+              <span data-design-text-token="label">Test sound</span>
+            </button>
+          </div>
+        </article>
+
+        <!-- Step 4 -->
+        <article data-component-id="card-setup-step-4" data-component-type="card" data-component-variant="outlined" class="bg-light-surface border border-ink-30 rounded-md p-lg flex flex-col justify-between gap-md h-full">
+          <div class="flex flex-col gap-sm">
+            <div class="flex items-center justify-between gap-sm">
+              <span class="inline-flex items-center gap-xs bg-ink-10 text-ink font-label text-label rounded-pill px-3 py-1" data-design-text-token="label">
+                Step 4
+              </span>
+              <div class="w-10 h-10 rounded-sm bg-parchment-deep border border-ink-30 flex items-center justify-center text-ink" aria-hidden="true">
+                <i data-lucide="volume-2" class="w-5 h-5" stroke-width="1.5"></i>
+              </div>
+            </div>
+            <h3 class="font-title text-title text-ink" data-design-text-token="title">Test sound</h3>
+            <p class="font-body text-body text-ink-80 text-pretty" data-design-text-token="body">
+              Speak one short sentence to verify your microphone picks up cleanly and you can hear the preview voice.
+            </p>
+          </div>
+          <div class="flex items-center justify-between pt-xs border-t border-ink-10">
+            <span class="font-label text-label text-ink-80" data-design-text-token="label">Not tested yet</span>
+            <button type="button" class="inline-flex items-center justify-center gap-xs bg-transparent text-ink border border-ink-30 font-label text-label rounded-pill px-md py-sm hover:bg-ink-10 transition-colors duration-state-change">
+              <span data-design-text-token="label">Test sound</span>
+            </button>
+          </div>
+        </article>
+
+      </div>
+    </main>
+
+    <!-- Footer with primary action bottom-right -->
+    <footer class="flex items-center justify-between pt-md">
+      <p class="font-label text-label text-ink-80" data-design-text-token="label">
+        Audio is processed privately and never stored after a call.
+      </p>
+      <!-- COMPONENT: button-primary -->
+      <a href="../before-call/BeforeTheCall.html" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="inline-flex items-center justify-center gap-sm bg-light-accent text-light-on-accent font-title text-title rounded-pill px-lg py-3 transition-colors duration-state-change ease-state-change hover:bg-ink-80 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink">
+        <span data-design-text-token="title">Continue to call setup</span>
+        <i data-lucide="arrow-right" class="w-4 h-4" stroke-width="1.5" aria-hidden="true"></i>
+      </a>
+    </footer>
+
+  </div>
+
+  <!-- Full-width 24px Kolam diamond-loop border -->
+  <div class="fixed bottom-0 left-0 right-0 h-6 pointer-events-none z-20" aria-hidden="true">
+    <svg class="w-full h-full" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <pattern id="kolam-bottom-border" width="24" height="24" patternUnits="userSpaceOnUse">
+          <line x1="0" y1="0.5" x2="24" y2="0.5" stroke="#4A2E1A" stroke-width="1"></line>
+          <line x1="0" y1="23.5" x2="24" y2="23.5" stroke="#4A2E1A" stroke-width="1"></line>
+          <path d="M 2 12 C 6 8, 9 5, 12 4 C 15 5, 18 8, 22 12 C 18 16, 15 19, 12 20 C 9 19, 6 16, 2 12 Z" fill="none" stroke="#4A2E1A" stroke-width="1.2"></path>
+          <path d="M -10 12 C -6 8, -3 5, 0 4 C 3 5, 6 8, 10 12 C 6 16, 3 19, 0 20 C -3 19, -6 16, -10 12 Z" fill="none" stroke="#4A2E1A" stroke-width="1.2"></path>
+          <path d="M 14 12 C 18 8, 21 5, 24 4 C 27 5, 30 8, 34 12 C 30 16, 27 19, 24 20 C 21 19, 18 16, 14 12 Z" fill="none" stroke="#4A2E1A" stroke-width="1.2"></path>
+          <circle cx="12" cy="12" r="1.5" fill="#4A2E1A"></circle>
+          <circle cx="0" cy="12" r="1.5" fill="#4A2E1A"></circle>
+          <circle cx="24" cy="12" r="1.5" fill="#4A2E1A"></circle>
+        </pattern>
+      </defs>
+      <rect width="100%" height="24" fill="url(#kolam-bottom-border)"></rect>
+    </svg>
+  </div>
+
+
+</body></html>

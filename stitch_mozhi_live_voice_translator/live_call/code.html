@@ -1,0 +1,255 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Live call — Mozhi</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'ink': '#4A2E1A',
+        'parchment': '#F4EADB',
+        'ink-80': '#6B4A33',
+        'ink-60': '#8C6D55',
+        'ink-30': '#C9B49C',
+        'ink-10': '#E8DAC5',
+        'parchment-deep': '#EADCC6',
+        'light-background': '#F4EADB',
+        'light-surface': '#FBF5EC',
+        'light-text': '#4A2E1A',
+        'light-text-muted': '#8C6D55',
+        'light-border': '#C9B49C',
+        'light-accent': '#4A2E1A',
+        'light-on-accent': '#F4EADB',
+        'dark-background': '#2A1A0F',
+        'dark-surface': '#3A2516',
+        'dark-text': '#F4EADB',
+        'dark-text-muted': '#C9B49C',
+        'dark-border': '#6B4A33',
+        'dark-accent': '#F4EADB',
+        'dark-on-accent': '#2A1A0F',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'md': '12px',
+        'lg': '20px',
+        'pill': '999px',
+      },
+      spacing: {
+        'base': '8px',
+        'xs': '4px',
+        'sm': '8px',
+        'md': '16px',
+        'lg': '24px',
+        'xl': '40px',
+      },
+      fontFamily: {
+        'display': ['"Anek Latin"', 'sans-serif'],
+        'headline': ['"Anek Latin"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'caption': ['"Anek Devanagari"', 'sans-serif'],
+        'number': ['"JetBrains Mono"', 'sans-serif'],
+      },
+      fontSize: {
+        'display': ['40px', { lineHeight: '1.1', letterSpacing: '-0.01em', fontWeight: '600' }],
+        'headline': ['24px', { lineHeight: '1.25', fontWeight: '600' }],
+        'title': ['16px', { lineHeight: '1.4', fontWeight: '600' }],
+        'body': ['14px', { lineHeight: '1.55', fontWeight: '400' }],
+        'label': ['12px', { lineHeight: '1.3', letterSpacing: '0.04em', fontWeight: '500' }],
+        'caption-tamil': ['18px', { lineHeight: '1.6', fontWeight: '500' }],
+        'caption-hindi': ['18px', { lineHeight: '1.6', fontWeight: '500' }],
+        'caption-english': ['17px', { lineHeight: '1.6', fontWeight: '400' }],
+        'number': ['16px', { lineHeight: '1.4', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '150ms',
+        'caption-in': '220ms',
+        'kolam-loader': '1600ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'caption-in': '0ms',
+        'kolam-loader': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'caption-in': 'ease-out',
+        'kolam-loader': 'ease-in-out',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Anek+Latin:wght@600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Anek+Tamil:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Anek+Devanagari:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600&amp;display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>document.addEventListener('DOMContentLoaded', () => lucide.createIcons());</script>
+</head>
+<body class="bg-light-background text-light-text font-body min-h-[884px] flex flex-col justify-between p-lg pb-12" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+  <!-- Top Bar: Mini wordmark, Status Pill + Kolam Loader, Timer -->
+  <header class="flex items-center justify-between gap-sm pb-md border-b border-ink-30">
+    <div class="flex items-baseline gap-xs">
+      <span class="font-display text-title text-ink" data-design-text-token="title">Mozhi</span>
+      <span class="font-caption text-label text-ink-80" data-design-text-token="label">மொழி</span>
+    </div>
+
+    <div class="flex items-center gap-sm">
+      <!-- COMPONENT: badge-status-translating -->
+      <span id="live-status-pill" data-component-id="badge-status-translating" data-component-type="badge" data-component-variant="status" role="status" class="inline-flex items-center gap-xs bg-ink text-parchment font-label text-label rounded-pill px-3 py-1">
+        <!-- 3x3 Kolam loader SVG -->
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+          <circle cx="3" cy="3" r="0.8" fill="#F4EADB"></circle>
+          <circle cx="7" cy="3" r="0.8" fill="#F4EADB"></circle>
+          <circle cx="11" cy="3" r="0.8" fill="#F4EADB"></circle>
+          <circle cx="3" cy="7" r="0.8" fill="#F4EADB"></circle>
+          <circle cx="7" cy="7" r="0.8" fill="#F4EADB"></circle>
+          <circle cx="11" cy="7" r="0.8" fill="#F4EADB"></circle>
+          <circle cx="3" cy="11" r="0.8" fill="#F4EADB"></circle>
+          <circle cx="7" cy="11" r="0.8" fill="#F4EADB"></circle>
+          <circle cx="11" cy="11" r="0.8" fill="#F4EADB"></circle>
+          <path d="M7 1.5 C9.5 1.5 9.5 5.5 7 5.5 C4.5 5.5 4.5 1.5 7 1.5 Z" stroke="#F4EADB" stroke-width="1"></path>
+        </svg>
+        <span id="live-status-text" data-design-text-token="label">Translating…</span>
+      </span>
+
+      <span class="font-number text-label text-ink tabular-nums" data-design-text-token="label">14:28</span>
+    </div>
+  </header>
+
+  <!-- Middle: Scrolling Olai Caption Strips -->
+  <main class="flex-1 flex flex-col justify-end gap-md py-md">
+
+    <p class="font-label text-label text-ink-80 text-center" data-design-text-token="label">
+      You&#39;re live. Speak normally and pause after each sentence.
+    </p>
+
+    <!-- Older caption (You) -->
+    <article data-component-id="card-olai-strip" data-component-type="card" data-component-variant="olai-caption-strip" class="bg-parchment-deep border border-ink-30 rounded-lg px-lg py-md flex items-start gap-md">
+      <div class="flex flex-col items-center gap-xs pt-1 shrink-0" aria-hidden="true">
+        <span class="w-2 h-2 rounded-pill border border-ink-60 bg-light-background"></span>
+        <span class="w-2 h-2 rounded-pill border border-ink-60 bg-light-background"></span>
+      </div>
+      <div class="flex-1 min-w-0 flex flex-col gap-xs">
+        <div class="flex items-center justify-between gap-sm">
+          <span class="inline-flex items-center bg-ink-10 text-ink font-label text-label rounded-pill px-3 py-0.5" data-design-text-token="label">You</span>
+          <span class="font-label text-label text-ink-80 tabular-nums" data-design-text-token="label">14:08</span>
+        </div>
+        <p class="font-body text-body text-ink-80 text-pretty" data-design-text-token="body">
+          Can we confirm the Coimbatore shipment for Friday?
+        </p>
+        <p class="font-caption text-caption-tamil text-ink text-pretty" data-design-text-token="caption-tamil">
+          வெள்ளிக்கிழமை கோயம்புத்தூர் அனுப்புதலை உறுதி செய்யலாமா?
+        </p>
+      </div>
+    </article>
+
+    <!-- Latest caption (Them) with Number Chips -->
+    <article data-component-id="card-olai-strip" data-component-type="card" data-component-variant="olai-caption-strip" class="bg-parchment-deep border border-ink-30 rounded-lg px-lg py-md flex items-start gap-md">
+      <div class="flex flex-col items-center gap-xs pt-1 shrink-0" aria-hidden="true">
+        <span class="w-2 h-2 rounded-pill border border-ink-60 bg-light-background"></span>
+        <span class="w-2 h-2 rounded-pill border border-ink-60 bg-light-background"></span>
+      </div>
+      <div class="flex-1 min-w-0 flex flex-col gap-xs">
+        <div class="flex items-center justify-between gap-sm">
+          <span class="inline-flex items-center bg-ink-10 text-ink font-label text-label rounded-pill px-3 py-0.5" data-design-text-token="label">Them</span>
+          <span class="font-label text-label text-ink-80 tabular-nums" data-design-text-token="label">14:22</span>
+        </div>
+        <p class="font-caption text-body text-ink-80 text-pretty" data-design-text-token="body">
+          ஆமாம், நாளை காலை பத்து மணிக்கு 1,200 பெட்டிகள் அனுப்புவோம்.
+        </p>
+        <p class="font-body text-caption-english text-ink text-pretty" data-design-text-token="caption-english">
+          Yes, we will ship
+          <span class="inline-flex items-center bg-ink text-parchment font-number text-number rounded-sm px-2 py-0.5 tabular-nums">1,200</span>
+          units tomorrow morning at
+          <span class="inline-flex items-center bg-ink text-parchment font-number text-number rounded-sm px-2 py-0.5 tabular-nums">10:00</span>
+          AM.
+        </p>
+      </div>
+    </article>
+
+    <!-- Number Read-Back Card -->
+    <article id="readback-card" data-component-id="card-action" data-component-type="card" data-component-variant="action" class="bg-light-surface border border-ink rounded-lg px-lg py-md flex items-start gap-md">
+      <div class="flex flex-col items-center gap-xs pt-1 shrink-0" aria-hidden="true">
+        <span class="w-2 h-2 rounded-pill border border-ink bg-parchment-deep"></span>
+        <span class="w-2 h-2 rounded-pill border border-ink bg-parchment-deep"></span>
+      </div>
+      <div class="flex-1 flex flex-col gap-sm">
+        <div class="flex items-center justify-between gap-sm">
+          <p class="font-body text-body text-ink-80" data-design-text-token="body">Did they say</p>
+          <span class="font-label text-label text-ink-80" data-design-text-token="label">Check number</span>
+        </div>
+        <p class="font-number text-headline text-ink tabular-nums" data-design-text-token="number">1,200 units</p>
+        <footer class="flex items-center gap-sm pt-xs">
+          <button type="button" onclick="document.getElementById(&#39;readback-card&#39;).classList.add(&#39;hidden&#39;)" class="inline-flex items-center justify-center bg-ink text-parchment font-label text-label rounded-pill px-md py-sm hover:bg-ink-80 transition-colors duration-state-change">
+            <span data-design-text-token="label">Correct</span>
+          </button>
+          <button type="button" class="inline-flex items-center justify-center bg-transparent text-ink border border-ink-30 font-label text-label rounded-pill px-md py-sm hover:bg-ink-10 transition-colors duration-state-change">
+            <span data-design-text-token="label">Repeat</span>
+          </button>
+        </footer>
+      </div>
+    </article>
+
+  </main>
+
+  <!-- Bottom Controls: Large Round Pause Button + End -->
+  <footer class="pt-md border-t border-ink-30 flex items-center justify-between gap-md">
+    <div class="flex items-center gap-sm">
+      <button id="pause-btn" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Pause translation" onclick="togglePause()" class="inline-flex items-center justify-center w-14 h-14 bg-ink text-parchment rounded-pill transition-colors duration-state-change hover:bg-ink-80 active:scale-95">
+        <i data-lucide="pause" class="w-5 h-5" stroke-width="1.5" aria-hidden="true"></i>
+      </button>
+      <span id="pause-label" class="font-label text-label text-ink-80" data-design-text-token="label">English ↔ தமிழ்</span>
+    </div>
+
+    <a href="../after-call/AfterTheCall.html" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" class="inline-flex items-center justify-center gap-xs bg-transparent text-ink border border-ink-30 font-title text-title rounded-pill px-lg py-3 transition-colors duration-state-change hover:bg-ink-10">
+      <span data-design-text-token="title">End</span>
+    </a>
+  </footer>
+
+  <script>
+    let isPaused = false;
+    function togglePause() {
+      isPaused = !isPaused;
+      const pill = document.getElementById('live-status-pill');
+      const text = document.getElementById('live-status-text');
+      if (isPaused) {
+        pill.className = 'inline-flex items-center gap-xs bg-transparent text-ink border border-ink-30 font-label text-label rounded-pill px-3 py-1';
+        text.textContent = 'Paused';
+      } else {
+        pill.className = 'inline-flex items-center gap-xs bg-ink text-parchment font-label text-label rounded-pill px-3 py-1';
+        text.textContent = 'Translating…';
+      }
+    }
+  </script>
+
+  <!-- Full-width 24px Kolam diamond-loop border -->
+  <div class="fixed bottom-0 left-0 right-0 h-6 pointer-events-none z-20" aria-hidden="true">
+    <svg class="w-full h-full" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <pattern id="kolam-bottom-border" width="24" height="24" patternUnits="userSpaceOnUse">
+          <line x1="0" y1="0.5" x2="24" y2="0.5" stroke="#4A2E1A" stroke-width="1"></line>
+          <line x1="0" y1="23.5" x2="24" y2="23.5" stroke="#4A2E1A" stroke-width="1"></line>
+          <path d="M 2 12 C 6 8, 9 5, 12 4 C 15 5, 18 8, 22 12 C 18 16, 15 19, 12 20 C 9 19, 6 16, 2 12 Z" fill="none" stroke="#4A2E1A" stroke-width="1.2"></path>
+          <path d="M -10 12 C -6 8, -3 5, 0 4 C 3 5, 6 8, 10 12 C 6 16, 3 19, 0 20 C -3 19, -6 16, -10 12 Z" fill="none" stroke="#4A2E1A" stroke-width="1.2"></path>
+          <path d="M 14 12 C 18 8, 21 5, 24 4 C 27 5, 30 8, 34 12 C 30 16, 27 19, 24 20 C 21 19, 18 16, 14 12 Z" fill="none" stroke="#4A2E1A" stroke-width="1.2"></path>
+          <circle cx="12" cy="12" r="1.5" fill="#4A2E1A"></circle>
+          <circle cx="0" cy="12" r="1.5" fill="#4A2E1A"></circle>
+          <circle cx="24" cy="12" r="1.5" fill="#4A2E1A"></circle>
+        </pattern>
+      </defs>
+      <rect width="100%" height="24" fill="url(#kolam-bottom-border)"></rect>
+    </svg>
+  </div>
+
+
+</body></html>
