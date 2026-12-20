@@ -21,6 +21,7 @@ The PRD defines *what* Mozhi does. This document defines *how*. It also records 
 | UI | PySide (Qt) or local web page | **Local web page** in a desktop window (pywebview). |
 | Summary LLM | Sarvam-105B, or Gemini/Claude | **Sarvam**, behind a small interface so another provider (e.g. Groq) can be swapped in. |
 | Scope | P0 for MVP, P1 soon after | **All P0 and P1** by the end of the project. |
+| Call apps | Meet, Zoom, Teams, WhatsApp Desktop | **Google Meet first, then Zoom and Teams.** WhatsApp Desktop is set aside (Dec 20, 2026): its call audio cannot be captured by per-process loopback (3.6). |
 
 ---
 
@@ -34,7 +35,7 @@ flowchart LR
         MIC[Real microphone<br/>laptop or USB] --> OUT[Outgoing pipeline]
         OUT --> CABLE_IN[VB-CABLE<br/>'CABLE Input']
         CABLE_IN -.virtual wire.-> CABLE_OUT[VB-CABLE<br/>'CABLE Output']
-        CABLE_OUT --> APP[Call app<br/>Meet / Zoom / Teams / WhatsApp]
+        CABLE_OUT --> APP[Call app<br/>Meet / Zoom / Teams]
         APP --> SPK[Laptop speakers<br/>MUTED at device]
         APP -. process loopback<br/>before mute .-> IN[Incoming pipeline]
         IN --> HP[Headphones<br/>Bluetooth or USB]
@@ -108,16 +109,21 @@ If the host picks a Bluetooth headset's microphone, Windows switches the headset
 - The setup guide says: use the **laptop's built-in mic or a USB headset mic**, not the Bluetooth headset mic.
 - **Detection:** a capture endpoint whose device enumerator is `BTHHFENUM` (Bluetooth hands-free), with a name check ("Hands-Free") as a backup. If one is selected as Mozhi's mic, Mozhi shows a warning in Settings and in the pre-call check.
 
-### 3.6 WhatsApp Desktop
+### 3.6 WhatsApp Desktop (set aside)
 
-Checked in Phase 1 with `tools/routing_tests.py whatsapp`.
+**Decision (Dec 20, 2026):** WhatsApp Desktop is not supported for now. Google Meet is the primary app, then Zoom and Teams.
 
-- If WhatsApp has its own mic and speaker settings, it is configured like the other call apps.
-- If it follows the Windows defaults, the setup is:
-  - Windows **default** and **default communications** microphone = `CABLE Output`
-  - Windows **default** and **default communications** speaker = laptop speakers, muted
-  - Mozhi's own input and output are opened **by name** (real mic, headphones), so they are not affected by these defaults
-- Must be tested end to end: the other side hears the translation, the host hears only English.
+What Phase 1 found (`tools/routing_tests.py whatsapp`, WhatsApp Desktop 2.2649, a Microsoft Store app):
+
+- **Device settings work.** WhatsApp has its own mic and speaker settings, so it is set up like Meet (mic = `CABLE Output`, speaker = laptop speakers). No Windows-default changes are needed.
+- **Outgoing works.** The other phone heard Mozhi's sentence played into `CABLE Input`.
+- **Incoming fails with process loopback.**
+  - WhatsApp's own session meter showed the other person's voice at −9 dBFS on the laptop speakers.
+  - Process loopback heard nothing, in both exclude mode (everything but Mozhi, −99.6 dBFS) and include mode targeting WhatsApp's own process tree (−99.7 dBFS).
+  - WhatsApp's call audio apparently bypasses the path that per-process loopback taps.
+- **A route that works, if WhatsApp comes back:** standard **endpoint loopback** of the laptop-speakers endpoint captured WhatsApp at full level. It worked unmuted (−22.3 dBFS), muted (−13.6 dBFS) and at volume 0 (−21.2 dBFS), with speech varying between takes.
+  - Mozhi never plays to the laptop speakers, so this capture cannot hear Mozhi either.
+  - The same route is the fallback if Zoom or Teams show the same problem in Phase 4 (16).
 
 ### 3.7 Audio formats
 
@@ -131,7 +137,7 @@ Resampling uses a high-quality polyphase resampler (`scipy.signal.resample_poly`
 
 ### 3.8 Routing test results (this laptop)
 
-Run with `tools/routing_tests.py` (modes `check`, `synthetic`, `call`, `whatsapp`; JSON logs in `logs/`).
+Run with `tools/routing_tests.py` (modes `check`, `synthetic`, `call`, and `whatsapp` for the set-aside WhatsApp check; JSON logs in `logs/`).
 
 **Synthetic (Dec 20, 2026, Phase 1).** A stand-in call app (`tone_source.py`, outside Mozhi's process tree) played a 440 Hz tone at −20 dBFS peak (−23.0 dBFS RMS) on the laptop speakers. Mozhi played its own tones into `CABLE Input` (1 kHz, −20 dBFS) and the AirPods (1.3 kHz, −40 dBFS).
 
@@ -170,7 +176,7 @@ Run with `tools/routing_tests.py` (modes `check`, `synthetic`, `call`, `whatsapp
 - **Measuring a tone under speech:** speech at −17 dBFS puts −55 to −65 dBFS into any narrow band, so a fixed level threshold reads speech as a tone. Test D now judges how far the tone stands out from neighbouring frequencies (`levels.tone_prominence_db`).
 - Chrome also had an audio session on the AirPods (another tab or a Meet sound). Meet's call audio went to the laptop speakers as set.
 
-**WhatsApp Desktop:** run `whatsapp`; result goes here.
+**WhatsApp Desktop:** device settings and outgoing work; incoming cannot be captured with process loopback. Set aside; see 3.6.
 
 --- | --- | --- |
 | A | Laptop speakers muted at the device: does loopback still get full level? | **Pass.** −23.0 dBFS muted vs −23.0 dBFS unmuted |
@@ -400,7 +406,7 @@ Shown on first run; can be reopened from Settings. Steps:
 2. **Install VB-CABLE.** A button opens VB-Audio's download page. Mozhi checks for the device and ticks the step when it appears. VB-CABLE is not bundled.
 3. **Headphones.** Connect Bluetooth or USB headphones and pick them as Mozhi's output. Mozhi warns about the wired 3.5 mm case.
 4. **Microphone.** Pick the laptop's built-in mic or a USB headset mic. Don't use a Bluetooth headset mic.
-5. **Call app settings.** One screen each for Meet, Zoom, Teams and WhatsApp Desktop: mic = `CABLE Output`, speaker = laptop speakers.
+5. **Call app settings.** One screen each for Meet, Zoom and Teams: mic = `CABLE Output`, speaker = laptop speakers.
 6. **Mute the laptop speakers** at the device (one-click button), not the app.
 7. **During calls:** close other audio apps and turn on Do not disturb.
 8. **Voices.** Pick a voice per language, with a preview.
@@ -557,7 +563,7 @@ Listener-understood and comfort scores come from the post-call form, outside the
 | Routing tests (A–D) | `tools/routing_tests.py`. Rerun with real Meet audio and with Bluetooth, USB and wired headphones. |
 | Unit tests | Language routing table; glossary placeholders round-trip; number extraction and normalisation in en/ta/hi; gating rules and queue cap; summary JSON parsing |
 | Pipeline tests | Pre-recorded clips (English, Tamil, Hindi, code-mixed, number-heavy) played through the pipeline offline. Check transcript, translation numbers and latency. |
-| Call-app matrix | Meet (Chrome, Edge), Zoom, Teams, WhatsApp Desktop × Bluetooth / USB / wired headphones |
+| Call-app matrix | Meet (Chrome, Edge), Zoom, Teams × Bluetooth / USB / wired headphones |
 | Failure tests | Pull the network mid-call; unplug headphones; unmute speakers; start Spotify mid-call |
 | Field tests | 5 real calls with supervisors and vendors (PRD release step 6) |
 
@@ -572,7 +578,7 @@ Follows the PRD release plan, adjusted for the decisions above. Each phase ends 
 | 1. Routing proof | Process loopback, device helpers, tests A–D with real Meet and headphones | F1, F3 capture, F4 | A, C, D pass with real Meet |
 | 2. Outgoing | Mic → VAD → STT → Translate → TTS → CABLE Input; minimal debug window | F1, F2, F5, F6 | Friend hears understandable Tamil within 3 s |
 | 3. Incoming | Loopback → VAD → STT-translate → TTS → headphones; gating and queue; captions | F3, F5, F7 | 5-minute two-way call on Meet |
-| 4. All language pairs, apps, core UI | Routing table for all 6 directions; Zoom/Teams/WhatsApp; setup guide; pre-call check; pause; status cue; offline pass-through; API key | F6, F8, F9, F13, F15, F19, F20, F21 | Setup under 10 min; failure tests pass |
+| 4. All language pairs, apps, core UI | Routing table for all 6 directions; Zoom/Teams; setup guide; pre-call check; pause; status cue; offline pass-through; API key | F6, F8, F9, F13, F15, F19, F20, F21 | Setup under 10 min; failure tests pass |
 | 5. P1 features | Glossary, number read-back, summary, voice choice, consent line, history, dark mode | F10–F12, F14, F22–F24 | Number accuracy ≥ 95% on test clips |
 | 6. Package and field test | Installer; 5 real calls; metrics; fixes; demo video | All | 5 of 5 calls completed without a translator |
 
@@ -584,7 +590,8 @@ Follows the PRD release plan, adjusted for the decisions above. Each phase ends 
 | --- | --- |
 | Exact Sarvam endpoints, language codes, voice IDs and streaming behaviour | Confirm once the API key exists; isolated in `mozhi/sarvam/` |
 | Whether STT-translate also returns the original-language text | If not, run a parallel caption-only STT call (4.1) |
-| WhatsApp Desktop device handling | Test in Phase 1 (3.6) |
+| WhatsApp Desktop | Set aside: process loopback cannot capture its call audio (3.6). Endpoint loopback of the laptop speakers works and is the route if it returns |
+| Zoom or Teams may bypass process loopback like WhatsApp | Checked in Phase 4 with the session meter vs capture comparison; fall back to endpoint loopback of the laptop speakers (3.6) |
 | Exclude-mode loopback picks up other apps | Setup guidance + "Listening to" line now; include mode later |
 | Wired-jack users hear faint original audio | Accepted with a clear warning; recommend Bluetooth/USB |
 | Bluetooth headphone latency adds ~150–250 ms to what the host hears | Within budget; noted in the setup guide |

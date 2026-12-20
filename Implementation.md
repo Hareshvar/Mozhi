@@ -13,7 +13,7 @@ This plan breaks the Windows MVP into seven phases, from an empty repo to five r
 | Phase | Name | Length | Ends with |
 | --- | --- | --- | --- |
 | 0 | Project setup | 1 day | Empty app runs; tests run |
-| 1 | Routing proof | 2–3 days | Tests A–D pass with real Meet and real headphones; WhatsApp checked |
+| 1 | Routing proof | 2–3 days | Tests A–D pass with real Meet and real headphones |
 | 2 | Sarvam client + outgoing direction | 1 week | A friend on Meet hears understandable Tamil within 3 s |
 | 3 | Incoming direction + turn-taking | 1 week | A full 5-minute two-way call on Meet |
 | 4 | All language pairs, reliability, core UI | 1.5 weeks | Setup under 10 min; failure tests pass; all 6 directions work |
@@ -36,7 +36,7 @@ The PRD estimates 6 weeks. The extra week comes from moving Hindi ↔ Tamil into
 | Wired 3.5 mm headphones | Phase 1 | To check the wired fallback |
 | A second device for "the other side" | Phase 1 | Phone or second laptop joining Meet |
 | A Tamil speaker and a Hindi speaker to test with | Phases 2–3 (Tamil), 4 (Hindi) | A friend is enough until Phase 6 |
-| Zoom, Teams and WhatsApp Desktop accounts | Phase 4 | Free tiers are fine |
+| Zoom and Teams accounts | Phase 4 | Free tiers are fine |
 | 5 real supervisors or vendors for field calls | Phase 6 | Arranged during Phase 5 |
 
 ---
@@ -126,7 +126,7 @@ Every PRD requirement, plus the ones added in Architecture.md, and the phase tha
    - **D.** Mozhi plays into the headphones and into `CABLE Input` while capturing. Mozhi's audio must never appear in the capture.
    - **Wired fallback.** Detect the same endpoint, turn the call app down to 15%, apply +16.5 dB, and confirm the level is restored.
    - **Outgoing path.** Mozhi plays a recorded clip into `CABLE Input`, with Meet's mic set to `CABLE Output`. The other device hears it clearly.
-7. **WhatsApp Desktop check** (moved up from Phase 4 so any surprise is found early):
+7. **WhatsApp Desktop check** (moved up from Phase 4 so any surprise is found early). *Done; WhatsApp is now set aside (Architecture.md §3.6):*
    - Does it have its own mic and speaker settings?
    - If not, set the Windows default and default-communications devices (mic = `CABLE Output`, speaker = laptop speakers, muted). Confirm both directions work with Mozhi's devices opened by name.
 8. "Listening to" check: start Spotify or YouTube during a test and confirm the session scan names it.
@@ -142,7 +142,7 @@ Every PRD requirement, plus the ones added in Architecture.md, and the phase tha
 - C passes on Bluetooth headphones, plus USB if available.
 - The wired fallback restores the level within ±1 dB.
 - The other device hears a clip played into `CABLE Input` clearly.
-- WhatsApp's setup path is known and works.
+- ~~WhatsApp's setup path is known and works.~~ Set aside: its incoming audio cannot be captured with process loopback (Architecture.md §3.6).
 
 **Stop point:** report the results with dBFS levels, and wait for the go-ahead.
 
@@ -239,7 +239,7 @@ Every PRD requirement, plus the ones added in Architecture.md, and the phase tha
 
 1. Turn on all six directions (en↔ta, en↔hi, ta↔hi) from the routing table.
 2. Test each direction with a speaker of that language: at least 5 turns each.
-3. Test on Zoom, Teams and WhatsApp Desktop (WhatsApp setup from Phase 1).
+3. Test on Zoom and Teams. For each, compare the app's session meter with Mozhi's capture, as in the WhatsApp check; if the capture is silent, switch to endpoint loopback of the laptop speakers (Architecture.md §3.6).
 
 ### 4b. Reliability (F20, F21)
 
@@ -270,12 +270,12 @@ Every PRD requirement, plus the ones added in Architecture.md, and the phase tha
 
 - Failure tests: pull the network mid-call, unplug the headphones, unmute the speakers, start Spotify mid-call.
 - Setup timing: one person who hasn't seen Mozhi, timed from install to a finished sound test.
-- Call-app matrix: Meet (Chrome and Edge), Zoom, Teams, WhatsApp × Bluetooth and wired headphones.
+- Call-app matrix: Meet (Chrome and Edge), Zoom, Teams × Bluetooth and wired headphones.
 
 **Done when**
 
 - All six directions translate correctly in live tests.
-- Meet, Zoom, Teams and WhatsApp all work.
+- Meet, Zoom and Teams all work.
 - Mozhi reports Offline within 2 s, and the call never goes silent.
 - First-time setup takes under 10 minutes.
 
@@ -393,7 +393,8 @@ This is in line with the PRD's estimate of under ₹500 for the MVP. The ₹100 
 | Phase | Risk | Plan |
 | --- | --- | --- |
 | 1 | Endpoint mute behaves differently on another driver | Volume 0 fallback (test B) |
-| 1 | WhatsApp can't be routed | Drop it from MVP support and say so in setup; raise as a decision |
+| 1 | WhatsApp can't be routed | Happened: incoming audio bypasses process loopback. Decided Dec 20, 2026: set aside; Meet first, then Zoom and Teams |
+| 4 | Zoom or Teams bypass process loopback like WhatsApp | Endpoint loopback of the laptop speakers (proven with WhatsApp in Phase 1) |
 | 2 | Sarvam's API differs from what Architecture.md assumes | All Sarvam calls sit in one module; adjust there and update the docs |
 | 2 | Latency over 3 s | Tune the VAD end-of-turn (0.6–0.8 s), keep connections warm, check where the time goes in the timing log |
 | 3 | Far-end echo still gets through the gate | Lengthen the tail; add a text-similarity check (drop incoming text that matches the last outgoing translation) |
