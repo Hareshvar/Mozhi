@@ -416,7 +416,14 @@ Runs when the host presses **Start translating**, and from Settings. Each item i
 | Sarvam key present and valid (cheap test call) | Block |
 | Windows build supports process loopback | Block |
 
-Mozhi cannot read the call app's own device settings. The setup guide and the 30-second sound test cover that part.
+Mozhi cannot read the call app's own device settings directly, but it can **infer them from Windows' audio sessions**: which endpoint the call app is capturing from, and which it is playing to. Added after the first Phase 3 call (20 Dec 2026), where Meet's speaker was set to `CABLE Input` and its mic left on the laptop mic, so the other person heard the host's raw English and none of the Tamil:
+
+| Check (during the call, once the call app has opened its audio) | Fail state |
+| --- | --- |
+| Call app capturing from anything other than `CABLE Output` | Block-level warning: "Meet is using your real microphone. Set Meet's microphone to CABLE Output." |
+| Call app playing into `CABLE Input` | Warning: "Meet's speaker is set to CABLE Input. Set it to your laptop speakers." |
+
+The setup guide and the 30-second sound test cover the rest.
 
 ---
 
