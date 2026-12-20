@@ -252,7 +252,7 @@ Every PRD requirement, plus the ones added in Architecture.md, and the phase tha
    - Laptop speakers unmuted → banner with one-click re-mute.
 7. **Pre-call check** (Architecture.md §8): every pass, warn and block rule.
 8. **"Listening to" scan** every second during calls.
-9. **Pause** (F9): stops sending translated audio into the call.
+9. **Pause** (F9): stops listening to the host's mic (no STT, no cost), drops any translation still queued, and sends nothing into the call. Resuming never plays anything said while paused. (Phase 2 live test: the call app's own mute doesn't stop Mozhi, see Edge-cases APP-04.)
 
 ### 4c. Core UI (pywebview, local HTML/CSS/JS)
 
