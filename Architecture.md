@@ -178,15 +178,6 @@ Run with `tools/routing_tests.py` (modes `check`, `synthetic`, `call`, and `what
 
 **WhatsApp Desktop:** device settings and outgoing work; incoming cannot be captured with process loopback. Set aside; see 3.6.
 
---- | --- | --- |
-| A | Laptop speakers muted at the device: does loopback still get full level? | **Pass.** −23.0 dBFS muted vs −23.0 dBFS unmuted |
-| B | Volume 0 instead of mute | **Pass.** −23.0 dBFS (usable backup) |
-| C | Translation plays in the headphones while speakers stay muted | **Not run yet.** Needs headphones |
-| D | Mozhi's own output never in the capture | **Pass.** Mozhi's tone −143.5 dBFS (absent); the call tone was present. The opposite check (capturing only Mozhi) saw Mozhi's tone at −23.0 dBFS |
-| Wired fallback | Session at 15% → captured level | −39.5 dBFS; +16.5 dB restores it (matches theory) |
-
-**Still to do:** repeat A and D with real Meet audio, and run C with Bluetooth and USB headphones.
-
 ---
 
 ## 4. Translation pipelines
@@ -228,7 +219,28 @@ Even when STT-translate is used, the original-language text is still needed for 
 | Text-to-speech | **Bulbul v4 Flash**, streaming | First audio in under 250 ms; voice chosen per language |
 | After-call summary | **Sarvam LLM** (Sarvam-105B) | After the call only, never in the live path |
 
-The exact endpoints, parameters and language codes will be confirmed against Sarvam's docs once the API key exists. All Sarvam calls sit behind one client module (`mozhi/sarvam/`), so the rest of the app does not depend on Sarvam's API shapes.
+All Sarvam calls sit behind one client module (`mozhi/sarvam/client.py`), so the rest of the app does not depend on Sarvam's API shapes.
+
+**Confirmed against Sarvam's docs and live calls (20 Dec 2026).** Auth is the `api-subscription-key` header. Language codes: `en-IN`, `ta-IN`, `hi-IN`.
+
+| Step | Endpoint and settings used |
+| --- | --- |
+| STT and STT-translate | `wss://api.sarvam.ai/speech-to-text-realtime/ws`, model `saaras:v4`, `mode=transcribe` or `translate`, `endpointing=manual`, 16 kHz `linear16`. Mozhi sends `speech_start`, base64 PCM in ~100 ms `audio_input` messages, then `speech_end`; the server answers `transcript.partial` and `transcript.final`. The socket closes after 60 s with no audio |
+| Translate | `POST /translate`, model `mayura:v1`, `mode=modern-colloquial` (up to 1000 characters) |
+| TTS | `POST /text-to-speech/stream`, model `bulbul:v4-flash`, `output_audio_codec=linear16`, 24 kHz. The body is raw 16-bit PCM, played as it arrives |
+
+**Findings.**
+- **Translate mode gives English only in the final result.** Its partial results are in the source language, so captions can use them; the parallel STT call in 4.1 is needed only if the transcript must hold the exact original sentence.
+- **Translation style:** on a business sentence ("1,200 units of racking to the dock by Friday"), `mayura:v1` in `modern-colloquial` mode gave natural spoken Tamil that keeps English trade words (units, dock, racking), as people say them. `formal` mode turned "units" into a literal Tamil word, and `sarvam-translate:v1` translated "dock" as a ship dock. Default: `mayura:v1`, `modern-colloquial`.
+- **Voices:** Bulbul v4 Flash Tamil voices are `aravind_ta_ads`, `aravind_ta_suspense`, `gokul_ta_narration` and `vijay_ta_narration`; any voice can speak any of the three languages.
+
+**Measured (warm connection, from India):**
+
+| Stage | Measured |
+| --- | --- |
+| STT final after `speech_end` | 170–230 ms (WebSocket connect: ~200 ms warm, ~580 ms cold) |
+| Translate | 700–820 ms |
+| TTS first audio | 140–190 ms |
 
 ### 4.3 Streaming strategy
 
@@ -249,6 +261,8 @@ The exact endpoints, parameters and language codes will be confirmed against Sar
 | **Total** | **≤ 2.3 s**, leaving ~0.7 s for network spikes |
 
 Every turn logs timestamps (speech end, STT final, translate done, TTS first byte, playback start) so the metric in the PRD can be measured.
+
+**Measured in Phase 2** (offline, English → Tamil, 6 turns): VAD wait 0.70 s, STT 0.13–0.24 s, Translate 0.59–0.75 s, TTS first audio 0.15–0.21 s. Voice started a median **1.75 s** after speech ended (90th percentile 2.34 s). Translate runs over its 0.5 s budget, but STT and TTS run well under theirs, so the total is still about 0.5 s under budget. When the person starts the next sentence quickly, its translation waits for the previous one to finish playing; that waiting is counted in the delay.
 
 ---
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 
 import numpy as np
 import sounddevice as sd
@@ -49,6 +50,9 @@ class PlaybackStream:
         self.samplerate = samplerate
         self.ring = RingBuffer(int(samplerate * buffer_seconds), channels=1)
         self.underruns = 0
+        # perf_counter() of the last change from silence to sound, for latency logs
+        self.play_start_time = 0.0
+        self._playing = False
         self._idle = threading.Event()
         self._idle.set()
         channels = min(2, sd.query_devices(self.endpoint.sd_index)["max_output_channels"])
@@ -72,6 +76,9 @@ class PlaybackStream:
         n = len(block)
         outdata[:n] = block  # mono column broadcasts to every channel
         outdata[n:] = 0
+        if n and not self._playing:
+            self.play_start_time = time.perf_counter()
+        self._playing = n == frames
         if n < frames:
             self._idle.set()
 

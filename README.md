@@ -1,12 +1,12 @@
 # Mozhi
 
-Live two-way voice translation for desktop calls between English, Tamil and Hindi. Only the host installs it; the other person joins Meet, Zoom, Teams or WhatsApp Desktop as usual.
+Live two-way voice translation for desktop calls between English, Tamil and Hindi. Only the host installs it; the other person joins Google Meet, Zoom or Teams as usual.
 
 - What it does: [Mozhi_PRD.md](Mozhi_PRD.md)
 - How it's built: [Architecture.md](Architecture.md)
 - Build plan: [Implementation.md](Implementation.md)
 
-**Status:** Phase 1 (audio routing proof). The app opens an empty window; translation arrives in later phases.
+**Status:** Phase 2 (outgoing translation). English speech is translated to Tamil and played into the call from the terminal tool below; the app window is still empty.
 
 ## Requirements
 
@@ -71,6 +71,7 @@ mozhi/
   ui/               bridge.py and web/ (HTML/CSS/JS, fonts bundled locally)
 tools/
   routing_tests.py  audio routing tests A–D
+  run_pipeline.py   run one translation direction and print each turn's timings
   tone_source.py    stand-in "call app" for the routing tests
 tests/              unit tests
 ```
@@ -87,3 +88,19 @@ python tools\routing_tests.py whatsapp    # guided WhatsApp Desktop check
 ```
 
 Mute, volume, app volumes and Windows default devices are always put back afterwards. Each run writes a JSON log to `logs/` in the repo (ignored by git).
+
+## Translation pipeline (Phase 2)
+
+Needs `SARVAM_API_KEY` in `.env`.
+
+```powershell
+# No call needed: Windows' voice speaks five business sentences into the pipeline
+python tools\run_pipeline.py offline --from en --to ta
+python tools\run_pipeline.py offline --play bluetooth          # then hear the Tamil on the headphones
+python tools\run_pipeline.py offline --say "Can you confirm the price?"
+
+# Live on Meet: Meet's microphone must be "CABLE Output"
+python tools\run_pipeline.py live --from en --to ta --monitor bluetooth
+```
+
+Each turn prints what was heard, the translation, and how long after you stopped speaking the voice started (split into VAD wait, speech-to-text, translate and TTS). A summary and `logs/pipeline_<mode>_<time>.json` follow; the log holds texts and timings, never audio.

@@ -192,6 +192,8 @@ Every PRD requirement, plus the ones added in Architecture.md, and the phase tha
 
 **Budget:** about ₹20–40 of Sarvam credit.
 
+**Progress (20 Dec 2026):** tasks 1–9 built; `tools/run_pipeline.py` is the terminal view (task 9). The client has one `stt_session(lang, mode)` for both `stt_stream` and `stt_translate_stream` (mode `transcribe` or `translate`). Offline test, 6 turns of Windows' English voice: voice started a median 1.75 s after speech ended (90th percentile 2.34 s), 6/6 within 3 s, about ₹1.2. **Still to do:** the live Meet test with a Tamil speaker.
+
 ---
 
 ## Phase 3 — Incoming direction and turn-taking (1 week)
