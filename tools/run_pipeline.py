@@ -139,20 +139,37 @@ def write_wav(path: Path, audio: np.ndarray, samplerate: int) -> None:
         w.writeframes(float_to_pcm16(audio))
 
 
-def save_log(mode: str, args, pipeline: Pipeline, client: SarvamClient) -> Path:
-    logs = ROOT / "logs"
-    logs.mkdir(exist_ok=True)
-    path = logs / f"pipeline_{mode}_{time.strftime('%Y%m%d_%H%M%S')}.json"
-    data = {
-        "mode": mode,
-        "direction": pipeline.label,
-        "voice": args.voice,
-        "summary": summarize(pipeline.turns),
-        "usage": client.usage.as_dict(),
-        "turns": [turn_record(t) for t in pipeline.turns],
-    }
-    path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-    return path
+class RunLog:
+    """The run's JSON log, rewritten after every turn so a crash or closed window loses nothing."""
+
+    def __init__(self, mode: str, args):
+        logs = ROOT / "logs"
+        logs.mkdir(exist_ok=True)
+        self.path = logs / f"pipeline_{mode}_{time.strftime('%Y%m%d_%H%M%S')}.json"
+        self.mode, self.args = mode, args
+        self.pipeline: Pipeline | None = None
+        self.client: SarvamClient | None = None
+
+    def write(self) -> Path:
+        if self.pipeline is None or self.client is None:
+            return self.path
+        data = {
+            "mode": self.mode,
+            "direction": self.pipeline.label,
+            "voice": self.args.voice,
+            "summary": summarize(self.pipeline.turns),
+            "usage": self.client.usage.as_dict(),
+            "turns": [turn_record(t) for t in self.pipeline.turns],
+        }
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, self.path)
+        return self.path
+
+    def on_event(self, kind: str, data: dict) -> None:
+        printer(kind, data)
+        if kind in ("turn_done", "fatal"):
+            self.write()
 
 
 def print_summary(pipeline: Pipeline, client: SarvamClient, log_path: Path) -> None:
@@ -193,7 +210,11 @@ async def run_offline(args, direction: Direction, key: str) -> None:
     async with SarvamClient(key) as client:
         await client.warm_up()
         source = ArraySource(audio, sr)
-        pipeline = Pipeline(direction, client, source, [sink], voice=args.voice, on_event=printer)
+        run_log = RunLog("offline", args)
+        pipeline = Pipeline(
+            direction, client, source, [sink], voice=args.voice, on_event=run_log.on_event
+        )
+        run_log.pipeline, run_log.client = pipeline, client
         task = asyncio.create_task(pipeline.run())
         while not source.finished and not pipeline.fatal:
             await asyncio.sleep(0.1)
@@ -201,8 +222,7 @@ async def run_offline(args, direction: Direction, key: str) -> None:
         await pipeline.drain()
         pipeline.stop()
         await task
-        log_path = save_log("offline", args, pipeline, client)
-        print_summary(pipeline, client, log_path)
+        print_summary(pipeline, client, run_log.write())
 
     out = sink.audio()
     if args.save:
@@ -233,21 +253,26 @@ async def run_live(args, direction: Direction, key: str) -> None:
 
     async with SarvamClient(key) as client:
         await client.warm_up()
+        run_log = RunLog("live", args)
         pipeline = Pipeline(
-            direction, client, RingSource(mic), sinks, voice=args.voice, on_event=printer
+            direction, client, RingSource(mic), sinks, voice=args.voice, on_event=run_log.on_event
         )
+        run_log.pipeline, run_log.client = pipeline, client
+        print(f"Log (updated after every turn): {run_log.path}")
         for s in sinks:
             s.start()
         mic.start()
         try:
             await pipeline.run()
+        except asyncio.CancelledError:
+            print("\nStopping (finishing the last turn, up to 3 s)...")
+            raise
         finally:
             pipeline.stop()
             mic.stop()
             for s in sinks:
                 s.stop()
-            log_path = save_log("live", args, pipeline, client)
-            print_summary(pipeline, client, log_path)
+            print_summary(pipeline, client, run_log.write())
 
 
 def main() -> None:

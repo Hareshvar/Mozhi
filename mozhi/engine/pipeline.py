@@ -30,6 +30,7 @@ from mozhi.sarvam.client import TTS_RATE, AuthError, CreditsError, SarvamClient,
 log = logging.getLogger(__name__)
 
 POLL_S = 0.02
+STOP_GRACE_S = 3.0  # on stop, how long to let the turn in progress finish speaking
 
 
 class AudioSource(Protocol):
@@ -141,6 +142,7 @@ class Pipeline:
         self._counter = itertools.count(1)
         self._current: _ActiveTurn | None = None
         self._unplayed = 0  # turns started but not yet spoken (or dropped)
+        self._recognisers: set[asyncio.Task] = set()
         self.turns: list[Turn] = []
         self.fatal: SarvamError | None = None
         for sink in sinks:
@@ -169,11 +171,16 @@ class Pipeline:
                     self._handle_audio(block)
                 await asyncio.sleep(POLL_S)
         finally:
+            # Let the turn in progress finish, but never hang on the way out.
             if self._current is not None:
                 self._end_turn("stopped", 0.0)
-            await self._play_queue.put(None)
-            with contextlib.suppress(asyncio.CancelledError):
-                await player
+            self._play_queue.put_nowait(None)
+            await asyncio.wait({player}, timeout=STOP_GRACE_S)
+            for task in (player, *self._recognisers):
+                task.cancel()
+            for task in (player, *self._recognisers):
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await task
 
     async def drain(self, timeout: float = 30.0) -> None:
         """Wait until every turn so far has been played (for offline tests)."""
@@ -203,6 +210,8 @@ class Pipeline:
         active = _ActiveTurn(turn, asyncio.Queue(), asyncio.get_running_loop().create_future())
         active.audio.put_nowait(float_to_pcm16(preroll))
         active.task = asyncio.create_task(self._recognise(active))
+        self._recognisers.add(active.task)
+        active.task.add_done_callback(self._recognisers.discard)
         self._current = active
         self.turns.append(turn)
         self._unplayed += 1
