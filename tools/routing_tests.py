@@ -52,6 +52,7 @@ from mozhi.audio.levels import (  # noqa: E402
     fmt,
     rms_dbfs,
     tone_dbfs,
+    tone_prominence_db,
 )
 from mozhi.audio.mic import MicCapture  # noqa: E402
 from mozhi.audio.playback import PlaybackStream, play_clip  # noqa: E402
@@ -76,7 +77,8 @@ SOURCE_DBFS = -20.0  # peak; sine RMS is 3.01 dB lower
 CABLE_TONE = (1000.0, -20.0)  # into CABLE Input (goes to the other side)
 HEADPHONE_TONE = (1300.0, -40.0)  # into the headphones (quiet: you may be wearing them)
 
-ABSENT_DBFS = -75.0  # a tone below this is "not in the capture"
+ABSENT_DBFS = -75.0  # with nothing else playing, a tone below this is "not there"
+STANDS_OUT_DB = 10.0  # under speech: a tone is "there" if it stands this far above its neighbours
 PRESENT_DBFS = -50.0  # call audio louder than this is "clearly there"
 DUCK = 0.15
 DUCK_GAIN_DB = 20 * math.log10(1 / DUCK)  # +16.5 dB
@@ -422,10 +424,15 @@ def run_synthetic(args) -> dict:
         d_pass = (
             lvl(d["control_cable_tone"]) > cable_db - 3.01 - 3
             and lvl(d["exclude_cable_tone"]) < ABSENT_DBFS
+            and tone_prominence_db(x_ex, SR, cable_f) < STANDS_OUT_DB
             and lvl(d["exclude_call_tone"]) > PRESENT_DBFS
         )
         if headphones:
-            d_pass = d_pass and lvl(d["exclude_headphone_tone"]) < ABSENT_DBFS
+            d_pass = (
+                d_pass
+                and lvl(d["exclude_headphone_tone"]) < ABSENT_DBFS
+                and tone_prominence_db(x_ex, SR, hp_f) < STANDS_OUT_DB
+            )
         result["D"] = d
         result["D_pass"] = bool(d_pass)
         say(
@@ -619,35 +626,39 @@ Real-call routing test
             finally:
                 for s in streams:
                     s.stop()
+            call_level = active_dbfs(x, SR)
+            cable_out = tone_prominence_db(x, SR, cable_f)
             d = {
-                "call_active_dbfs": r2(active_dbfs(x, SR)),
-                "cable_tone_dbfs": r2(tone_dbfs(x, SR, cable_f)),
+                "call_active_dbfs": r2(call_level),
+                "cable_tone_band_dbfs": r2(tone_dbfs(x, SR, cable_f)),
+                "cable_tone_stands_out_db": r2(cable_out),
+                "rule": f"a tone is present if it stands out >= {STANDS_OUT_DB:.0f} dB "
+                "above neighbouring frequencies (speech alone: about -3 to +4 dB)",
             }
-            hp_ok = True
+            hp_out = 0.0
             if headphones:
-                d["headphone_tone_dbfs"] = r2(tone_dbfs(x, SR, hp_f))
-                hp_ok = tone_dbfs(x, SR, hp_f) < ABSENT_DBFS
-            cable_level = tone_dbfs(x, SR, cable_f)
+                hp_out = tone_prominence_db(x, SR, hp_f)
+                d["headphone_tone_band_dbfs"] = r2(tone_dbfs(x, SR, hp_f))
+                d["headphone_tone_stands_out_db"] = r2(hp_out)
+            hp_ok = hp_out < STANDS_OUT_DB
+            cable_ok = cable_out < STANDS_OUT_DB
             # The CABLE tone goes to the phone; if the phone plays it on its speaker
             # it can come back through the call (far-end echo), which is not a leak.
             d["cable_tone_note"] = (
-                "absent"
-                if cable_level < ABSENT_DBFS
-                else "present: far-end echo from the phone, or a leak"
+                "absent" if cable_ok else "present: far-end echo from the phone, or a leak"
             )
-            voice = active_dbfs(x, SR) > PRESENT_DBFS
-            if not voice and hp_ok and cable_level < ABSENT_DBFS:
+            if call_level <= PRESENT_DBFS:
                 d["result"] = "RETRY"
                 say("   No voice heard from the call: talk into the phone during the 8 seconds.")
-            elif cable_level < ABSENT_DBFS:
+            elif cable_ok:
                 d["result"] = verdict(hp_ok)
             else:
                 d["result"] = verdict(None if hp_ok else False)
             result["D"] = d
             say(
-                f"   Call audio {fmt(active_dbfs(x, SR))}, CABLE tone {fmt(cable_level)}"
-                + (f", headphone tone {fmt(tone_dbfs(x, SR, hp_f))}" if headphones else "")
-                + f"  -> {d['result']}"
+                f"   Call audio {fmt(call_level)}; CABLE tone stands out {cable_out:+.1f} dB"
+                + (f", headphone tone {hp_out:+.1f} dB" if headphones else "")
+                + f" (present if >= {STANDS_OUT_DB:.0f} dB)  -> {d['result']}"
             )
 
         if want("C"):

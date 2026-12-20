@@ -1,7 +1,14 @@
 import numpy as np
 import pytest
 
-from mozhi.audio.levels import SILENT, active_dbfs, apply_gain_db, rms_dbfs, tone_dbfs
+from mozhi.audio.levels import (
+    SILENT,
+    active_dbfs,
+    apply_gain_db,
+    rms_dbfs,
+    tone_dbfs,
+    tone_prominence_db,
+)
 from mozhi.audio.ringbuffer import RingBuffer
 from mozhi.env import parse_env
 
@@ -100,3 +107,15 @@ not a line
         "QUOTED": "Speakers (Realtek",
         "EMPTY": "",
     }
+
+
+def test_tone_prominence_separates_tone_from_broadband():
+    rng = np.random.default_rng(1)
+    # Pink-ish broadband noise standing in for speech, loud
+    noise = np.cumsum(rng.standard_normal(SR * 4)).astype(np.float32)
+    noise -= np.convolve(noise, np.ones(200) / 200, mode="same")
+    noise *= 0.1 / noise.std()
+    assert abs(tone_prominence_db(noise, SR, 1300)) < 10
+    leaked = noise + sine(1300, -40, 4)
+    assert tone_prominence_db(leaked, SR, 1300) > 10
+    assert tone_prominence_db(sine(1000, -20, 1), SR, 1000) > 60

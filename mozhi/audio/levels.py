@@ -45,21 +45,55 @@ def active_dbfs(x: np.ndarray, samplerate: int, frame_s: float = 0.1, pct: float
     return db(float(np.percentile(rms, pct)))
 
 
-def tone_dbfs(x: np.ndarray, samplerate: int, freq: float, search_hz: float = 4.0) -> float:
-    """RMS level (dBFS) of a single sine tone near `freq`, via a Hann-windowed FFT.
+def _spectrum(x: np.ndarray, samplerate: int) -> tuple[np.ndarray, np.ndarray]:
+    w = np.hanning(x.size)
+    spec = np.abs(np.fft.rfft(x * w)) / (w.sum() / 2)
+    return np.fft.rfftfreq(x.size, 1 / samplerate), spec
 
-    Broadband sound (speech) spreads over all bins, so a tone can be measured
-    underneath it: noise in one bin falls by ~10*log10(N/2) dB.
+
+def _band_dbfs(freqs, spec, freq: float, search_hz: float) -> float:
+    band = (freqs >= freq - search_hz) & (freqs <= freq + search_hz)
+    peak = float(spec[band].max()) if band.any() else 0.0
+    return db(peak / math.sqrt(2))
+
+
+def tone_dbfs(x: np.ndarray, samplerate: int, freq: float, search_hz: float = 4.0) -> float:
+    """RMS level (dBFS) in a narrow band around `freq`, via a Hann-windowed FFT.
+
+    Exact for a tone on its own. Under loud speech the band also holds the
+    speech's own energy (about -55 to -65 dBFS for speech at -17 dBFS), so use
+    `tone_prominence_db` to decide whether a tone is really there.
     """
     x = to_mono(x)
     if x.size < samplerate // 4:
         return SILENT
-    w = np.hanning(x.size)
-    spec = np.abs(np.fft.rfft(x * w)) / (w.sum() / 2)
-    freqs = np.fft.rfftfreq(x.size, 1 / samplerate)
-    band = (freqs >= freq - search_hz) & (freqs <= freq + search_hz)
-    peak = float(spec[band].max()) if band.any() else 0.0
-    return db(peak / math.sqrt(2))
+    freqs, spec = _spectrum(x, samplerate)
+    return _band_dbfs(freqs, spec, freq, search_hz)
+
+
+NEIGHBOUR_OFFSETS_HZ = (-200, -160, -120, -80, 80, 120, 160, 200)
+
+
+def tone_prominence_db(
+    x: np.ndarray, samplerate: int, freq: float, search_hz: float = 4.0
+) -> float:
+    """How far the band at `freq` stands above the bands around it, in dB.
+
+    A pure tone sticks out by 20 dB or more; speech or noise alone stays
+    within a few dB of its neighbours.
+    """
+    x = to_mono(x)
+    if x.size < samplerate // 4:
+        return 0.0
+    freqs, spec = _spectrum(x, samplerate)
+    level = _band_dbfs(freqs, spec, freq, search_hz)
+    around = [_band_dbfs(freqs, spec, freq + off, search_hz) for off in NEIGHBOUR_OFFSETS_HZ]
+    around = [a for a in around if a != SILENT]
+    if level == SILENT:
+        return 0.0
+    if not around:
+        return float("inf")
+    return level - float(np.median(around))
 
 
 def apply_gain_db(x: np.ndarray, gain_db: float) -> np.ndarray:
