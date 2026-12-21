@@ -47,10 +47,11 @@ function settings() {
 function deviceSelect(id, list, current, placeholder) {
   const names = list.map((d) => d.name);
   const known = current && names.some((n) => n.toLowerCase().includes(current.toLowerCase()));
-  const options = list
+  const options = [...list]
+    .sort((a, b) => (a.handsfree ? 1 : 0) - (b.handsfree ? 1 : 0)) // hands-free mics last
     .map((d) => {
       const sel = current && d.name.toLowerCase().includes(current.toLowerCase()) ? " selected" : "";
-      const tag = d.handsfree ? " · Bluetooth hands-free" : d.bluetooth ? " · Bluetooth" : "";
+      const tag = d.handsfree ? " · Bluetooth hands-free (not recommended)" : d.bluetooth ? " · Bluetooth" : "";
       return `<option value="${esc(d.name)}"${sel}>${esc(d.name)}${tag}</option>`;
     })
     .join("");
@@ -244,20 +245,21 @@ function stepBody(id) {
     case "test":
       return `
         <p>Three quick checks. Put your headphones on.</p>
+        <p class="status-line">${testSummary()}</p>
         <div>
           <div class="test-row">
-            <div><b>Say one sentence</b><p class="result ${S.tests.mic?.ok ? "ok" : ""}" id="r-mic">${testText("mic")}</p></div>
+            <div><b>${testMark(S.tests.mic?.ok)}Say one sentence</b><p class="result ${S.tests.mic?.ok ? "ok" : ""}" id="r-mic">${testText("mic")}</p></div>
             <button class="btn" id="t-mic">${icon("mic")}Record 5 seconds</button>
           </div>
           <div class="test-row">
-            <div><b>Check the call line</b><p class="result ${S.tests.cable?.ok ? "ok" : ""}" id="r-cable">${testText("cable")}</p></div>
+            <div><b>${testMark(S.tests.cable?.ok)}Check the call line</b><p class="result ${S.tests.cable?.ok ? "ok" : ""}" id="r-cable">${testText("cable")}</p></div>
             <button class="btn" id="t-cable">${icon("volume")}Check</button>
           </div>
           <div class="test-row">
-            <div><b>Hear Mozhi in your headphones</b><p class="result" id="r-phones">${testText("phones")}</p>
+            <div><b>${testMark(S.tests.phones === "headphones")}Hear Mozhi in your headphones</b><p class="result ${S.tests.phones === "headphones" ? "ok" : ""}" id="r-phones">${testText("phones")}</p>
               <div class="row ${S.tests.phonesPlayed ? "" : "hidden"}" id="heard" style="margin-top:8px">
-                <button class="btn small" data-heard="headphones">In my headphones</button>
-                <button class="btn small" data-heard="speakers">From the laptop</button>
+                <button class="btn small heard-choice" data-heard="headphones" aria-pressed="${S.tests.phones === "headphones"}">In my headphones</button>
+                <button class="btn small heard-choice" data-heard="speakers" aria-pressed="${S.tests.phones === "speakers"}">From the laptop</button>
               </div>
             </div>
             <button class="btn" id="t-phones">${icon("headphones")}Play</button>
@@ -306,6 +308,19 @@ function testText(kind) {
     return S.tests.phonesPlayed ? "Where did you hear it?" : "Mozhi says one line. Tell it where you heard it.";
   }
   return "";
+}
+
+function testMark(ok) {
+  return ok ? `<span class="mark pass test-mark">${icon("check")}</span>` : '<span class="mark test-mark"></span>';
+}
+
+function testSummary() {
+  const left = [];
+  if (!S.tests.mic?.ok) left.push("say one sentence");
+  if (!S.tests.cable?.ok) left.push("check the call line");
+  if (S.tests.phones !== "headphones") left.push("hear Mozhi in your headphones");
+  if (!left.length) return `${icon("check")} All three checks passed. Click Finish setup.`;
+  return `${3 - left.length} of 3 done. Still to do: ${left.join(", ")}.`;
 }
 
 function voiceRows() {
