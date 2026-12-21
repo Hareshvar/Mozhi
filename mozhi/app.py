@@ -44,6 +44,15 @@ def main(argv: list[str] | None = None) -> int:
 
     env.load_env()  # development: SARVAM_API_KEY from .env (registered with the redactor)
 
+    try:  # a crash mid-call may have left Windows' default devices switched
+        from mozhi.audio.com import com_initialized
+        from mozhi.audio.defaults import restore_leftover
+
+        with com_initialized():
+            restore_leftover()
+    except Exception as exc:  # noqa: BLE001
+        log.warning("could not restore default devices: %s", exc)
+
     settings = config.load_settings()
     if not config.settings_path().exists():
         config.save_settings(settings)

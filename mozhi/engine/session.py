@@ -134,6 +134,9 @@ class CallConfig:
     translating_tone: bool = True
     heartbeat_s: float = HEARTBEAT_S
     device_monitor: bool = True
+    switch_defaults: bool = (
+        True  # Windows defaults -> laptop speakers / CABLE Output during the call
+    )
 
 
 class LoopbackSource:
@@ -178,6 +181,8 @@ class CallSession:
         self._phones = None
         self._speakers_id: str | None = None
         self._phones_id: str | None = None
+        self._cable_out_id: str | None = None
+        self._switched_defaults: list = []
         self.started_at: datetime | None = None
         # state
         self.user_paused = False
@@ -307,6 +312,10 @@ class CallSession:
         self._devices.append(mic)
         self._cable, self._phones = cable, phones
         self._phones_id = phones.endpoint.id
+        from mozhi.audio.devices import find_cable, list_endpoints
+
+        _, cable_out = find_cable(list_endpoints(refresh=False))
+        self._cable_out_id = cable_out.id if cable_out else None
 
         speakers = find_endpoint(cfg.laptop_speakers, Flow.RENDER) if cfg.laptop_speakers else None
         if speakers is None:
@@ -363,6 +372,17 @@ class CallSession:
         restored = restore_app_volume(self._ducked)
         log.info("restored %d call-app volumes", restored)
         self._ducked = {}
+
+    async def _switch_defaults(self) -> None:
+        """Call apps on "Default" go to the muted speakers and hear CABLE Output."""
+        from mozhi.audio.defaults import switch
+
+        try:
+            self._switched_defaults = await _in_com_thread(
+                lambda: switch(self._speakers_id, self._cable_out_id)
+            )
+        except Exception as exc:  # noqa: BLE001
+            log.warning("could not switch the default devices: %s", exc)
 
     async def _mute_speakers(self) -> None:
         from mozhi.audio.devices import set_mute
@@ -680,6 +700,8 @@ class CallSession:
         try:
             if self.wired:
                 await _in_com_thread(self._duck_call_apps)
+            if cfg.switch_defaults:
+                await self._switch_defaults()
             cable.start()
             phones.start()
             mic.start()
@@ -710,6 +732,12 @@ class CallSession:
             self._close_devices()
             with contextlib.suppress(Exception):
                 await _in_com_thread(self._restore_call_apps)
+            if self._switched_defaults:
+                from mozhi.audio.defaults import restore
+
+                with contextlib.suppress(Exception):
+                    await _in_com_thread(lambda: restore(self._switched_defaults))
+                self._switched_defaults = []
             fatal = (self.outgoing.fatal or self.incoming.fatal) if self.outgoing else None
             if self.offline_periods and self.offline_periods[-1]["seconds"] is None:
                 self.offline_periods[-1]["seconds"] = round(

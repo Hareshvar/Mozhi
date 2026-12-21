@@ -629,6 +629,8 @@ async function renderSettings() {
         <div class="kv">
           <label class="row"><span class="toggle"><input type="checkbox" id="s-tone" ${st.translating_tone ? "checked" : ""}><span></span></span>
             <span><b>“Translating…” tone</b><br><span class="note">A soft beep tells the other person a translation is coming.</span></span></label>
+          <label class="row"><span class="toggle"><input type="checkbox" id="s-defaults" ${st.switch_default_devices !== false ? "checked" : ""}><span></span></span>
+            <span><b>Point call apps at the right devices</b><br><span class="note">During a call, Windows' default speaker becomes the laptop speakers and its default microphone becomes CABLE Output, so a call app set to "Default" just works. Your defaults come back when the call ends.</span></span></label>
           <label class="row"><span class="toggle"><input type="checkbox" id="s-dark" ${st.dark_mode ? "checked" : ""}><span></span></span>
             <span><b>Dark mode</b><br><span class="note">Deep ink background with parchment text.</span></span></label>
         </div>
@@ -654,6 +656,7 @@ async function renderSettings() {
   $("#s-speakers").onchange = (e) => save({ devices: { laptop_speakers: e.target.value || null } });
   $("#s-tone").onchange = (e) => save({ translating_tone: e.target.checked });
   $("#s-dark").onchange = (e) => save({ dark_mode: e.target.checked });
+  $("#s-defaults").onchange = (e) => save({ switch_default_devices: e.target.checked });
   $("#s-save-key").onclick = async () => {
     const b = $("#s-save-key");
     busyButton(b, true, "Checking…");

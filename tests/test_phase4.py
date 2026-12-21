@@ -803,3 +803,66 @@ def test_precheck_flags_call_app_on_headphones():
 
     audio = [CallAppAudio("Chrome", "render", "Headphones (Rowdy's AirPods)", True)]
     assert _levels(evaluate(_facts(call_app_audio=audio)))["call_app_speaker:Chrome"] == "warn"
+
+
+# ---- default devices during a call ----
+
+
+def test_plan_switch_changes_only_roles_not_on_target():
+    from mozhi.audio.defaults import ROLES, plan_switch
+    from mozhi.audio.devices import Flow, Role
+
+    now = {
+        (Flow.RENDER, Role.CONSOLE): "airpods",
+        (Flow.RENDER, Role.MULTIMEDIA): "airpods",
+        (Flow.RENDER, Role.COMMUNICATIONS): "speakers",
+        (Flow.CAPTURE, Role.CONSOLE): "mic",
+        (Flow.CAPTURE, Role.MULTIMEDIA): "mic",
+        (Flow.CAPTURE, Role.COMMUNICATIONS): "airpods-hf",
+    }
+    previous, changes = plan_switch(
+        {Flow.RENDER: "speakers", Flow.CAPTURE: "cable-out"}, lambda f, r: now[(f, r)]
+    )
+    assert len(changes) == 5 and len(previous) == 5
+    assert ("render", int(Role.COMMUNICATIONS), "speakers") not in previous
+    assert ("capture", int(Role.COMMUNICATIONS), "airpods-hf") in previous
+    assert len(ROLES) == 3
+    # nothing to point at (speakers not found): output left alone
+    _, changes = plan_switch(
+        {Flow.RENDER: None, Flow.CAPTURE: "cable-out"}, lambda f, r: now[(f, r)]
+    )
+    assert all(target == "cable-out" for target, _ in changes)
+
+
+def test_switch_and_restore_round_trip(monkeypatch):
+    from mozhi.audio import defaults, devices
+    from mozhi.audio.devices import Flow
+
+    state = {(Flow.RENDER, r): "airpods" for r in defaults.ROLES}
+    state |= {(Flow.CAPTURE, r): "mic" for r in defaults.ROLES}
+
+    def set_default(endpoint_id, roles):
+        flow = Flow.CAPTURE if endpoint_id == "cable-out" or endpoint_id == "mic" else Flow.RENDER
+        for r in roles:
+            state[(flow, r)] = endpoint_id
+
+    monkeypatch.setattr(devices, "get_default", lambda f, r: state[(f, r)])
+    monkeypatch.setattr(devices, "set_default", set_default)
+    monkeypatch.setattr(devices, "endpoint_active", lambda i: True)
+    previous = defaults.switch("speakers", "cable-out")
+    assert set(state.values()) == {"speakers", "cable-out"}
+    assert defaults._state_path().exists()  # crash-safe record
+    defaults.restore(previous)
+    assert set(state.values()) == {"airpods", "mic"}
+    assert not defaults._state_path().exists()
+
+
+def test_leftover_switch_is_restored_at_start(monkeypatch):
+    from mozhi.audio import defaults, devices
+
+    calls = []
+    monkeypatch.setattr(devices, "set_default", lambda i, roles: calls.append((i, roles)))
+    monkeypatch.setattr(devices, "endpoint_active", lambda i: i != "gone")
+    defaults._save([("render", 0, "airpods"), ("render", 2, "gone")])
+    assert defaults.restore_leftover() == 1 and calls[0][0] == "airpods"
+    assert defaults.restore_leftover() == 0  # file removed

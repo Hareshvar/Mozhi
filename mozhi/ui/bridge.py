@@ -456,6 +456,7 @@ class Api:
                 laptop_speakers=devices.get("laptop_speakers") or "",
                 voices={**_default_voices(), **voices},
                 translating_tone=bool(settings.get("translating_tone", True)),
+                switch_defaults=bool(settings.get("switch_default_devices", True)),
             )
             self._mapper = CaptionMapper(cfg.you_speak, cfg.they_speak, self._pump.push)
             runner = CallRunner(cfg, key, self._on_call_event, self._on_call_done)

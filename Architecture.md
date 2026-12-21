@@ -439,6 +439,8 @@ Mozhi cannot read the call app's own device settings directly, but it can **infe
 | Call app playing into `CABLE Input` | Warning: "Meet's speaker is set to CABLE Input. Set it to your laptop speakers." |
 | Call app playing into Mozhi's headphones (not with wired headphones) | Warning: "Meet is playing into your headphones, so you hear them untranslated too." Added after the first Phase 4 call (21 Dec 2026): Meet's speaker on "Default" followed Windows' default output, the AirPods |
 
+**Default devices during a call (added 21 Dec 2026, `audio/defaults.py`):** call apps left on "Default" follow Windows' defaults, so for the length of a call Mozhi sets Windows' default output to the laptop speakers and its default microphone to `CABLE Output` (all three roles), and puts the previous defaults back at the end. Mozhi opens its own devices by name, so it isn't affected. The previous defaults are also saved to `restore_defaults.json` and restored at the next start if Mozhi crashes mid-call. On by default; a toggle in Settings. Mozhi can't change Meet's own device choices (they live inside the browser page); with this switch, "Default" in Meet is enough.
+
 The setup guide and the 30-second sound test cover the rest.
 
 **How it is built (Phase 4, `engine/precheck.py`):** `evaluate(facts)` holds the rules and is unit-tested with made-up device lists; `gather_facts()` reads Windows and Sarvam. The **key check translates "Hi" (2 characters, about ₹0.004)**: opening an STT socket is free but doesn't check the key (Sarvam accepts the socket and refuses a wrong key only later). The live window repeats the speakers, headphones and call-app checks every second during the call.

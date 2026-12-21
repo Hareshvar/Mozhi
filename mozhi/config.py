@@ -32,6 +32,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     },
     "voices": {"en": None, "ta": None, "hi": None},
     "translating_tone": True,
+    "switch_default_devices": True,  # during calls: default output = speakers, mic = CABLE Output
     "consent_line": True,
     "readback_every_number": False,
     "dark_mode": False,
