@@ -397,7 +397,7 @@ Every PRD requirement, plus the ones added in Architecture.md, and the phase tha
 
 **Tasks**
 
-1. **PyInstaller** one-folder build, then an **Inno Setup** installer. Bundle Python, onnxruntime, the Silero ONNX model, the front-end files and fonts. Check for WebView2 and install it if missing. Do not bundle VB-CABLE.
+1. ~~**PyInstaller** one-folder build, then an **Inno Setup** installer.~~ **Script installer** (changed: Smart App Control blocks unsigned executables; Architecture.md §13). Bundle Python, onnxruntime, the Silero ONNX model, the front-end files and fonts. Check for WebView2 and install it if missing. Do not bundle VB-CABLE.
 2. **Clean-machine test:** install on a second Windows laptop (or a fresh user account) and run setup from scratch.
 3. **Five field calls** with real supervisors or vendors (Tamil and Hindi). Collect:
    - Turn delay, number accuracy and flagged turns (from `metrics.json`)
@@ -421,6 +421,12 @@ Every PRD requirement, plus the ones added in Architecture.md, and the phase tha
 | Other side's comfort | 4+ average |
 | Summary shared | 60%+ of calls |
 | Cost per 5-minute call | Under ₹25 |
+
+**Progress (21 Dec 2026):**
+- **Task 1 done.** `packaging/install.ps1` + `uninstall.ps1`, built by `tools/build_release.py`. Installed and tested on this laptop with Smart App Control on (Architecture.md §13): 34 s fresh install, no blocks, upgrade and uninstall work, a tampered download is refused.
+- **Field-call tools ready.** [Field-test-kit.md](Field-test-kit.md) (checklists, post-call forms in Tamil, Hindi and English) and `tools/field_report.py`, which scores calls against the table above. Run on the 6 Phase 4–5 test calls: delay 84% within 3 s (✗), cost ₹11.3 per 5 min (✓), no flagged turns (✓), no summaries shared (✗); the rest needs forms.
+- 226 unit tests pass.
+- **Still to do (with the user):** the clean-machine test, the five field calls, fixes, the demo video, the PRD update and case study, and publishing the GitHub release.
 
 **Stop point:** final report with the metrics.
 

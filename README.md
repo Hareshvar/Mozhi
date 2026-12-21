@@ -6,7 +6,15 @@ Live two-way voice translation for desktop calls between English, Tamil and Hind
 - How it's built: [Architecture.md](Architecture.md)
 - Build plan: [Implementation.md](Implementation.md)
 
-**Status:** Phase 5 (the P1 features). On top of the Phase 4 app (setup guide, pre-call check, live window, Pause, Offline pass-through), Mozhi now has a glossary, number read-back, an after-call summary with Copy for WhatsApp, call history, voice choice with female voices, a consent line, "Flag this turn", cost limits, and dark mode. Live call tests of the Phase 5 features are next.
+**Status:** Phase 6 (package, field test, demo). Every P0 and P1 feature is built, and Mozhi installs with a script installer. The five field calls are next ([Field-test-kit.md](Field-test-kit.md)).
+
+## Install
+
+1. Download `install.ps1` from the [latest release](https://github.com/Hareshvar/Mozhi/releases) (the first release is published after the field calls).
+2. Right-click it → **Run with PowerShell**. It installs to `%LOCALAPPDATA%\Programs\Mozhi` with no admin rights, and adds Mozhi to the Start menu, the desktop and Installed apps.
+3. Install [VB-CABLE](https://vb-audio.com/Cable/) if it says so, then open Mozhi and follow the setup guide (it asks for your Sarvam API key).
+
+The installer uses python.org's signed Python and hash-pinned packages, not an unsigned `.exe`, so Windows' Smart App Control lets it run. Uninstall from Settings → Apps → Installed apps; your calls and settings are kept unless you choose to delete them.
 
 ## Requirements
 
@@ -76,6 +84,9 @@ tools/
   number_accuracy.py  number extraction score; --live cross-checks real translations
   summary_accuracy.py summary score on tests/data/summary_calls.json (uses Sarvam)
   tone_source.py    stand-in "call app" for the routing tests
+  build_release.py  build the release zip and installer (--relock refreshes the pinned packages)
+  field_report.py   score field calls against the PRD metrics (Phase 6)
+packaging/          install.ps1, uninstall.ps1, requirements-lock.txt, icon
 tests/              unit tests
 ```
 
@@ -157,3 +168,12 @@ python tools/summary_accuracy.py --runs 4  # with Sarvam (about ₹0.25)
 
 Browser previews: `index.html?dev#history`, `index.html?dev#call/2026-12-21_1405` (add `&working`, `&nosum` or `&dark`), `live.html?dev` (add `&cap`).
 
+## Phase 6: release and field calls
+
+```powershell
+python tools/build_release.py            # build/release/Mozhi-<v>.zip, install.ps1, SHA256SUMS.txt
+python tools/build_release.py --relock   # refresh packaging/requirements-lock.txt first
+python tools/field_report.py --since 2026-12-28 --forms forms.csv --out field-report.md
+```
+
+To install from a local build, unzip `Mozhi-<v>.zip` and run its `install.ps1`. The field-call checklists and post-call forms are in [Field-test-kit.md](Field-test-kit.md).

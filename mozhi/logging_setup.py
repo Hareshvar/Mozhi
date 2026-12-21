@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 import re
+import sys
 import threading
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -91,7 +92,7 @@ def setup_logging(log_dir: Path, level: int = logging.INFO, console: bool = True
         log_file, maxBytes=2 * 1024 * 1024, backupCount=5, encoding="utf-8"
     )
     handlers: list[logging.Handler] = [file_handler]
-    if console:
+    if console and sys.stderr is not None:  # a windowed (installed) app has no console
         handlers.append(logging.StreamHandler())
     for handler in handlers:
         handler.setFormatter(formatter)

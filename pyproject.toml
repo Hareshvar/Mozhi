@@ -1,6 +1,6 @@
 [project]
 name = "mozhi"
-version = "0.0.1"
+version = "0.1.0"
 description = "Live two-way voice translation for desktop calls (English, Tamil, Hindi)"
 requires-python = ">=3.12,<3.13"
 
@@ -17,6 +17,8 @@ select = ["E", "F", "W", "I", "B", "UP"]
 "mozhi/features/summary.py" = ["E501"]
 "tools/number_accuracy.py" = ["E501"]
 "tests/test_phase5.py" = ["E501"]  # sample transcripts and LLM replies
+"tools/field_report.py" = ["E501"]
+"tools/build_release.py" = ["E501"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 from pathlib import Path
 
 from mozhi.logging_setup import register_secret
@@ -35,6 +36,8 @@ def parse_env(text: str) -> dict[str, str]:
 
 def load_env(path: Path | None = None) -> dict[str, str]:
     """Load .env into os.environ (existing variables win). Returns what the file held."""
+    if path is None and getattr(sys, "frozen", False):
+        return {}  # the installed app uses only the key saved (encrypted) in Settings
     path = path or REPO_ROOT / ".env"
     if not path.exists():
         return {}

@@ -666,12 +666,41 @@ Listener-understood and comfort scores come from the post-call form, outside the
 
 ## 13. Packaging and install
 
-- **PyInstaller**, one-folder build, wrapped in a Windows installer (Inno Setup).
-- Bundled:
-  - Python runtime, `onnxruntime`, Silero VAD ONNX model, `numpy`, `scipy`/`soxr`, `sounddevice` (PortAudio), `comtypes`, `pycaw`, `pywebview`
-  - Front-end files and fonts
-- Not bundled: **VB-CABLE** (link out), and the **WebView2 runtime** (installer checks and installs it if missing).
-- Leave out PyTorch to keep the installer small; use the ONNX version of Silero.
+**Changed in Phase 6: a script installer, not PyInstaller + Inno Setup.** The PyInstaller build worked, but Windows 11's **Smart App Control** (on by default on new installs, and enforced on this laptop) blocked the unsigned `Mozhi.exe` ("An Application Control policy has blocked this file"; CodeIntegrity events 3033/3077). An unsigned Inno `setup.exe` would be blocked the same way. A code-signing certificate costs more than this project's whole budget, and asking users to turn Smart App Control off is not an option: it can't be turned back on without reinstalling Windows. Software Windows already trusts does run: python.org's `python.exe`/`pythonw.exe` are signed by the Python Software Foundation, and the pip wheels' DLLs load.
+
+So `packaging/install.ps1` builds the app from signed and hash-pinned parts:
+
+| Step | What |
+| --- | --- |
+| 1 | Checks Windows 10 2004+ (build 19041), 64-bit |
+| 2 | Uses the release folder it sits in, or downloads `Mozhi-<v>.zip` from the GitHub release and checks its SHA-256 |
+| 3 | Closes a running Mozhi (upgrade in place) |
+| 4 | Python 3.12.10 **embeddable** zip from python.org: SHA-256 pinned, and `python.exe` must carry a valid Authenticode signature from the Python Software Foundation |
+| 5 | pip 26.3.1 wheel, SHA-256 pinned, unpacked into `site-packages` |
+| 6 | `pip install --require-hashes --only-binary :all:` from `requirements-lock.txt` (26 packages, every one hash-pinned). `proxy_tools` has no wheel on PyPI, so a locally built wheel ships in `vendor/` |
+| 7 | Copies the app, precompiles it, and checks it imports and reports the expected version |
+| 8 | WebView2: checks the registry; if missing, downloads Microsoft's bootstrapper and checks its Microsoft signature |
+| 9 | Start menu and desktop shortcuts (`pythonw.exe -m mozhi`, Mozhi icon), and an entry in Installed apps with an uninstaller |
+| 10 | Points to VB-CABLE if it isn't installed (not bundled: its licence and driver install are VB-Audio's) |
+
+- Installs per user to `%LOCALAPPDATA%\Programs\Mozhi` (about 290 MB), with no admin rights. The `._pth` file isolates the embedded Python from any other Python on the PC.
+- `packaging/uninstall.ps1` stops Mozhi, puts back Windows' default devices if a call left them switched, removes the shortcuts, the Installed-apps entry and the install folder, and asks before deleting the user's calls and settings in `%APPDATA%\Mozhi` (kept by default).
+- The installed app ignores the developer `.env`; the API key comes only from the encrypted `secrets.bin`. With no console, logging goes only to the log file.
+- `tools/build_release.py` builds `build/release/Mozhi-<v>.zip` from git-tracked files only, plus a standalone `install.ps1` with the zip's URL and hash filled in, and `SHA256SUMS.txt`. `--relock` refreshes the lock file.
+- Still true: no PyTorch (Silero runs on onnxruntime); fonts and the VAD model ship with the app.
+
+**Test results (21 Dec 2026, this laptop, Smart App Control enforced):**
+
+| Test | Result |
+| --- | --- |
+| Fresh install from nothing (download Python, pip, 26 packages) | 34 s, exit 0 |
+| Installed app launched from its shortcut | Window opened and the pre-call check ran; **zero** CodeIntegrity blocks |
+| Native parts inside the installed Python | Silero VAD loads (onnxruntime 1.32.0), 18 output devices, COM endpoints, soxr, pythonnet + WebView2 |
+| Upgrade in place, downloading the release zip | Passed |
+| Tampered zip hash | Refused; the existing install kept working |
+| Quiet uninstall | Folder, shortcuts and Installed-apps entry removed; all 14 data files kept |
+
+Not yet done: the clean-machine test (second laptop or new Windows account), which also times setup.
 
 ---
 
