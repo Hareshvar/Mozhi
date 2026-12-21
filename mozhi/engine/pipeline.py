@@ -25,6 +25,16 @@ Phase 4 additions (Architecture.md §5.2, §7):
   to the sinks, so the call is never silent.
 - `stalled()`: a turn that ended but has no STT final after 2 s. The session
   uses it, with retryable errors, to decide the service is offline.
+
+Phase 5 additions (Architecture.md §6.1, §6.2, §6.4):
+- `glossary`: terms swapped for placeholders around Translate (or, into
+  English, spelled the glossary's way), and "say it as" spellings for the voice.
+- Numbers said in words are written as digits before Translate
+  (features.numbers.digits_for_translation): the live test showed Translate
+  gets word numbers wrong and digits right.
+- `speak_hook(turn, text)` may change what is spoken (the read-back question).
+- `announce(text, kind)`: a line Mozhi itself says (the consent line, "please
+  repeat the number"), played in turn order like any translation.
 """
 
 from __future__ import annotations
@@ -44,6 +54,8 @@ import numpy as np
 from mozhi.audio.resample import StreamResampler, float_to_pcm16, pcm16_to_float
 from mozhi.engine.routing import Direction
 from mozhi.engine.vad import SAMPLE_RATE, EventKind, SegmenterConfig, VoiceDetector
+from mozhi.features.glossary import Glossary
+from mozhi.features.numbers import digits_for_translation
 from mozhi.sarvam.client import TTS_RATE, AuthError, CreditsError, SarvamClient, SarvamError
 
 log = logging.getLogger(__name__)
@@ -113,6 +125,10 @@ class Turn:
     dropped: str = ""  # why the turn was not spoken: echo, missed, paused, offline
     overlapped: bool = False  # heard while Mozhi's outgoing voice was playing (set by the session)
     tts_seconds: float = 0.0
+    numbers: dict = field(default_factory=dict)  # features.numbers.analyze() (set by the session)
+    flagged: bool = False  # the host marked it as a bad translation
+    announcement: str = ""  # "consent" or "repeat": a line Mozhi says, not a translation
+    glossary_note: str = ""
 
     def ms(self, a: str, b: str) -> int | None:
         ta, tb = getattr(self, a), getattr(self, b)
@@ -138,6 +154,10 @@ class Turn:
             "dropped": self.dropped,
             "overlapped": self.overlapped,
             "wall_start": round(self.wall_start, 3),
+            "numbers": {k: v for k, v in self.numbers.items() if not k.startswith("_")},
+            "flagged": self.flagged,
+            "announcement": self.announcement,
+            "glossary_note": self.glossary_note,
         }
 
 
@@ -167,6 +187,8 @@ class Pipeline:
         caption_stt: bool = False,
         max_backlog_s: float | None = None,
         turn_filter: Callable[[Turn], str | None] | None = None,
+        glossary: Glossary | None = None,
+        speak_hook: Callable[[Turn, str], str] | None = None,
     ):
         self.direction = direction
         self.client = client
@@ -177,6 +199,8 @@ class Pipeline:
         self.caption_stt = caption_stt and direction.stt_mode == "translate"
         self.max_backlog_s = max_backlog_s
         self.turn_filter = turn_filter
+        self.glossary = glossary if glossary else None
+        self.speak_hook = speak_hook
         self.catching_up = False
         self._on_event = on_event or (lambda kind, data: None)
         self._detector = VoiceDetector(segmenter)
@@ -201,6 +225,29 @@ class Pipeline:
 
     def stop(self) -> None:
         self._stop.set()
+
+    def announce(self, text: str, kind: str) -> Turn | None:
+        """Say `text` (already in the target language) after anything queued.
+
+        Only while translating: never while paused or offline. Call from the
+        event loop's thread.
+        """
+        if self._mode != TRANSLATING or not text or self._stop.is_set():
+            return None
+        turn = Turn(
+            index=next(self._counter),
+            direction=self.label,
+            wall_start=time.time(),
+            target_text=text,
+            announcement=kind,
+        )
+        active = _ActiveTurn(turn, asyncio.Queue(), asyncio.get_running_loop().create_future())
+        active.text_ready.set_result(text)
+        self.turns.append(turn)
+        self._pending.append(active)
+        self._play_queue.put_nowait(active)
+        self._emit("announce", turn=turn.index, text=text, kind=kind)
+        return turn
 
     # ---- modes: translating, paused, pass-through ----
 
@@ -268,7 +315,7 @@ class Pipeline:
                 return f"speech-to-text not connected after {now - t.t_speech_start:.1f} s"
         return ""
 
-    def _emit(self, kind: str, **data) -> None:
+    def _emit(self, kind: str, /, **data) -> None:
         try:
             self._on_event(kind, data)
         except Exception:  # noqa: BLE001 - a UI callback must never break the pipeline
@@ -394,14 +441,12 @@ class Pipeline:
                 # partials until the caption session (if any) gives the full sentence.
                 if not turn.source_text:
                     turn.source_text = session.last_partial or ""
-                turn.target_text = final
+                turn.target_text = self.glossary.canonical(final) if self.glossary else final
                 turn.t_translated = turn.t_stt_final
             else:
                 turn.source_text = final
                 if final:
-                    turn.target_text = await self.client.translate(
-                        final, d.source, d.target, mode=self.translate_mode
-                    )
+                    turn.target_text = await self._translate(turn, final)
                 turn.t_translated = time.perf_counter()
             self._emit("text", turn=turn.index, source=turn.source_text, target=turn.target_text)
             active.text_ready.set_result(turn.target_text)
@@ -417,6 +462,50 @@ class Pipeline:
             await session.close()
             if caption is not None:
                 await caption.close()
+
+    async def _translate(self, turn: Turn, text: str) -> str:
+        """Translate with the glossary kept exact and spoken numbers written as digits.
+
+        From English, terms go through as placeholders ("XQ1"), which Sarvam keeps
+        and translates well around. From Tamil or Hindi, placeholders made the
+        sentence worse (live test, 21 Dec 2026) while a plain translation already
+        kept the names, so there the plain one goes first and placeholders are
+        only the fallback when a term didn't come through.
+        """
+        d = self.direction
+        plain = digits_for_translation(text, d.source)
+        terms = self.glossary.terms_in(text) if self.glossary else []
+        if not terms:
+            return await self.client.translate(plain, d.source, d.target, mode=self.translate_mode)
+        first: tuple[str, list[str]] | None = None
+        if d.source != "en":
+            out = self.glossary.canonical(
+                await self.client.translate(plain, d.source, d.target, mode=self.translate_mode)
+            )
+            first = (out, self.glossary.contains_all(out, terms))
+            if not first[1]:
+                return out
+            log.info("turn %d: glossary term changed; translating with placeholders", turn.index)
+        sent, mapping = self.glossary.protect(text)
+        sent = digits_for_translation(sent, d.source)
+        out = await self.client.translate(sent, d.source, d.target, mode=self.translate_mode)
+        out, missing = self.glossary.restore(out, mapping)
+        if not missing:
+            return out
+        # The translator lost a placeholder (CON-09).
+        log.info("turn %d: glossary placeholder lost (%s)", turn.index, missing)
+        if first is None:  # from English: once more without them
+            out = self.glossary.canonical(
+                await self.client.translate(plain, d.source, d.target, mode=self.translate_mode)
+            )
+            still = self.glossary.contains_all(out, terms)
+        else:  # keep whichever try lost fewer terms
+            still = missing
+            if len(first[1]) < len(missing):
+                out, still = first
+        if still:
+            turn.glossary_note = f"glossary: {', '.join(still)} may have been translated"
+        return out
 
     async def _safe_caption(self, caption, op):
         """Run one caption-session step; on failure drop the caption session, not the turn."""
@@ -508,10 +597,23 @@ class Pipeline:
             self._emit("turn_done", **turn.metrics())
             log.info("turn %s", turn.metrics())
 
+    def _speech_text(self, turn: Turn, text: str) -> str:
+        if self.speak_hook is not None and not turn.announcement:
+            try:
+                text = self.speak_hook(turn, text) or text
+            except Exception:  # noqa: BLE001 - a read-back problem must not lose the turn
+                log.exception("speak hook failed")
+        if self.glossary:
+            text = self.glossary.for_speech(text)
+        return text
+
     async def _speak(self, turn: Turn, text: str) -> None:
         first = True
         backlog = 0.0
-        async for pcm in self.client.tts_stream(text, self.direction.target, self.voice, TTS_RATE):
+        speech = self._speech_text(turn, text)
+        async for pcm in self.client.tts_stream(
+            speech, self.direction.target, self.voice, TTS_RATE
+        ):
             if turn.dropped:  # paused or offline while this turn was being spoken
                 return
             audio = pcm16_to_float(pcm)
@@ -549,6 +651,7 @@ def _is_network_error(exc: BaseException) -> bool:
 
 def summarize(turns: list[Turn]) -> dict:
     """Median and 90th-percentile delays, and how many turns met the 3 s target."""
+    turns = [t for t in turns if not t.announcement]
     delays = [m["delay_ms"] for t in turns if (m := t.metrics())["delay_ms"] is not None]
     if not delays:
         return {"turns": len(turns), "voiced_turns": 0}

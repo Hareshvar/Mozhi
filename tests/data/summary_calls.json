@@ -1,0 +1,278 @@
+{
+  "about": "Three call transcripts for the after-call summary check (Implementation.md Phase 5). 'expect.numbers' must be listed; 'expect.actions' are [owner, due] pairs that must be there; 'must_not' are phrases a correct summary never contains (a figure nobody agreed, or a wrong per-unit claim); earlier figures are fine when labelled as earlier.",
+  "calls": [
+    {
+      "id": "2026-12-21_1405",
+      "started": "2026-12-21T14:05:00",
+      "you_speak": "en",
+      "they_speak": "ta",
+      "turns": [
+        {
+          "speaker": "them",
+          "time": "14:05:10",
+          "source_lang": "ta",
+          "target_lang": "en",
+          "source": "வணக்கம், சொல்லுங்க.",
+          "target": "Hello, tell me."
+        },
+        {
+          "speaker": "you",
+          "time": "14:05:20",
+          "source_lang": "en",
+          "target_lang": "ta",
+          "source": "We need 1,200 cotton shirts dispatched from Tiruppur by Friday.",
+          "target": "வெள்ளிக்கிழமைக்குள் திருப்பூரிலிருந்து 1,200 காட்டன் சட்டைகள் அனுப்ப வேண்டும்.",
+          "readback": {
+            "values": [
+              "1,200",
+              "Fri, 25 Dec"
+            ],
+            "state": "confirmed"
+          }
+        },
+        {
+          "speaker": "them",
+          "time": "14:05:41",
+          "source_lang": "ta",
+          "target_lang": "en",
+          "source": "சரி, ஒரு பீஸ் 485 ரூபாய். மொத்தம் ஐந்து லட்சத்து எண்பத்திரண்டாயிரம்.",
+          "target": "OK, ₹485 per piece. The total is ₹5,82,000."
+        },
+        {
+          "speaker": "you",
+          "time": "14:06:02",
+          "source_lang": "en",
+          "target_lang": "ta",
+          "source": "Can you do 470 per piece if we pay 50% in advance?",
+          "target": "நாங்க 50% அட்வான்ஸ் கொடுத்தா, ஒரு பீஸ் 470-க்கு தர முடியுமா?"
+        },
+        {
+          "speaker": "them",
+          "time": "14:06:25",
+          "source_lang": "ta",
+          "target_lang": "en",
+          "source": "475 பண்ணலாம், அதுதான் கடைசி விலை.",
+          "target": "We can do 475, that's the final price.",
+          "readback": {
+            "values": [
+              "475"
+            ],
+            "state": "confirmed"
+          }
+        },
+        {
+          "speaker": "you",
+          "time": "14:06:40",
+          "source_lang": "en",
+          "target_lang": "ta",
+          "source": "OK, 475 is fine. I will send the purchase order today.",
+          "target": "சரி, 475 ஓகே. இன்னைக்கே பர்ச்சேஸ் ஆர்டர் அனுப்புறேன்."
+        },
+        {
+          "speaker": "them",
+          "time": "14:07:02",
+          "source_lang": "ta",
+          "target_lang": "en",
+          "source": "சரி, டிரக் வியாழக்கிழமை சாயங்காலம் கிளம்பும். இன்வாய்ஸ் நாளைக்கு அனுப்புறேன்.",
+          "target": "OK, the truck leaves on Thursday evening. I'll send the invoice tomorrow."
+        }
+      ],
+      "expect": {
+        "numbers": [
+          "1,200",
+          "₹475"
+        ],
+        "actions": [
+          [
+            "host",
+            "2026-12-21"
+          ],
+          [
+            "other",
+            "2026-12-22"
+          ]
+        ]
+      },
+      "must_not": [
+        "₹470"
+      ]
+    },
+    {
+      "id": "2026-12-18_1130",
+      "started": "2026-12-18T11:30:00",
+      "you_speak": "en",
+      "they_speak": "hi",
+      "turns": [
+        {
+          "speaker": "you",
+          "time": "11:30:05",
+          "source_lang": "en",
+          "target_lang": "hi",
+          "source": "Hello, I need a quote for 3 trucks from Pune to Delhi.",
+          "target": "नमस्ते, मुझे पुणे से दिल्ली तक 3 ट्रकों का कोटेशन चाहिए।"
+        },
+        {
+          "speaker": "them",
+          "time": "11:30:20",
+          "source_lang": "hi",
+          "target_lang": "en",
+          "source": "एक ट्रक का किराया 42,000 रुपये होगा, डीज़ल मिलाकर।",
+          "target": "One truck will cost ₹42,000, including diesel."
+        },
+        {
+          "speaker": "you",
+          "time": "11:30:41",
+          "source_lang": "en",
+          "target_lang": "hi",
+          "source": "That's 1,26,000 for three. Can you do 1,20,000?",
+          "target": "तीनों का 1,26,000 हुआ। क्या आप 1,20,000 में कर सकते हैं?"
+        },
+        {
+          "speaker": "them",
+          "time": "11:31:02",
+          "source_lang": "hi",
+          "target_lang": "en",
+          "source": "एक लाख बाईस हज़ार में कर देंगे, लेकिन 25 परसेंट एडवांस चाहिए।",
+          "target": "We'll do it for 1,22,000, but we need a 25% advance.",
+          "readback": {
+            "values": [
+              "1,22,000",
+              "25%"
+            ],
+            "state": "confirmed"
+          }
+        },
+        {
+          "speaker": "you",
+          "time": "11:31:20",
+          "source_lang": "en",
+          "target_lang": "hi",
+          "source": "Agreed. Loading on Monday the 21st at 9 am.",
+          "target": "ठीक है। लोडिंग सोमवार 21 तारीख को सुबह 9 बजे।",
+          "readback": {
+            "values": [
+              "Mon, 21 Dec",
+              "9:00 AM"
+            ],
+            "state": "not_confirmed"
+          }
+        },
+        {
+          "speaker": "them",
+          "time": "11:31:40",
+          "source_lang": "hi",
+          "target_lang": "en",
+          "source": "ठीक है। गाड़ी नंबर कल भेज दूंगा। एडवांस आज शाम तक कर दीजिए।",
+          "target": "Okay. I'll send the vehicle numbers tomorrow. Please pay the advance by this evening."
+        }
+      ],
+      "expect": {
+        "numbers": [
+          "₹1,22,000",
+          "25%",
+          "Mon, 21 Dec"
+        ],
+        "actions": [
+          [
+            "host",
+            "2026-12-18"
+          ],
+          [
+            "other",
+            "2026-12-19"
+          ]
+        ]
+      },
+      "must_not": [
+        "per truck: ₹1,22,000",
+        "₹1,22,000 per truck",
+        "₹1,20,000",
+        "1,26,000"
+      ]
+    },
+    {
+      "id": "2026-12-15_1600",
+      "started": "2026-12-15T16:00:00",
+      "you_speak": "ta",
+      "they_speak": "hi",
+      "turns": [
+        {
+          "speaker": "you",
+          "time": "16:00:08",
+          "source_lang": "ta",
+          "target_lang": "hi",
+          "source": "வணக்கம் ஜி, மஞ்சள் தூள் 200 கிலோ வேணும்.",
+          "target": "नमस्ते जी, 200 किलो हल्दी पाउडर चाहिए।"
+        },
+        {
+          "speaker": "them",
+          "time": "16:00:20",
+          "source_lang": "hi",
+          "target_lang": "ta",
+          "source": "हो जाएगा। 180 रुपये किलो।",
+          "target": "ஆகும். கிலோ 180 ரூபாய்."
+        },
+        {
+          "speaker": "you",
+          "time": "16:00:35",
+          "source_lang": "ta",
+          "target_lang": "hi",
+          "source": "170 ரூபாய்க்கு குடுங்க, அடுத்த மாசமும் ஆர்டர் பண்றேன்.",
+          "target": "170 रुपये में दीजिए, अगले महीने भी ऑर्डर करूंगा।"
+        },
+        {
+          "speaker": "them",
+          "time": "16:00:52",
+          "source_lang": "hi",
+          "target_lang": "ta",
+          "source": "ठीक है, 172 फाइनल। डिलीवरी शनिवार को।",
+          "target": "சரி, 172 ஃபைனல். டெலிவரி சனிக்கிழமை.",
+          "readback": {
+            "values": [
+              "172",
+              "Sat, 19 Dec"
+            ],
+            "state": "confirmed"
+          }
+        },
+        {
+          "speaker": "you",
+          "time": "16:01:10",
+          "source_lang": "ta",
+          "target_lang": "hi",
+          "source": "சரி. பணம் டெலிவரி அன்னைக்கு தர்றேன்.",
+          "target": "ठीक है। पैसे डिलीवरी के दिन दूंगा।"
+        },
+        {
+          "speaker": "them",
+          "time": "16:01:22",
+          "source_lang": "hi",
+          "target_lang": "ta",
+          "source": "ठीक है, बिल व्हाट्सऐप पर भेज दूंगा।",
+          "target": "சரி, பில்லை வாட்ஸ்அப்பில் அனுப்புறேன்."
+        }
+      ],
+      "expect": {
+        "numbers": [
+          "200 kg",
+          "₹172",
+          "Sat, 19 Dec"
+        ],
+        "actions": [
+          [
+            "host",
+            ""
+          ],
+          [
+            "other",
+            ""
+          ]
+        ]
+      },
+      "must_not": [
+        "₹170",
+        "₹180"
+      ]
+    }
+  ]
+}

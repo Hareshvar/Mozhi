@@ -3,6 +3,9 @@
 The only module that knows Sarvam's API shapes (Architecture.md §4.2).
 Async throughout: one httpx client keeps HTTP connections warm, and each
 speech-to-text turn uses its own WebSocket session.
+
+Phase 5 adds `chat()` (Sarvam's LLM, `POST /v1/chat/completions`, model
+sarvam-105b) for the after-call summary. It is never used during a call.
 """
 
 from __future__ import annotations
@@ -37,12 +40,17 @@ TTS_MODEL = "bulbul:v4-flash"
 TTS_RATE = 24000
 TTS_MAX_CHARS = 3500
 
+CHAT_MODEL = "sarvam-105b"
+CHAT_TIMEOUT_S = 90.0
+
 DEFAULT_VOICES = {"en": "shubh_enhi_ads", "ta": "vijay_ta_narration", "hi": "shubh_enhi_ads"}
 
 # Rupees, from Sarvam's price list (Dec 2026)
 PRICE_STT_PER_MIN = 0.49
 PRICE_TRANSLATE_PER_1K = 2.0
 PRICE_TTS_PER_1K = 2.0
+PRICE_LLM_IN_PER_1M = 10.0  # sarvam-105b, introductory pricing to the end of 2026
+PRICE_LLM_OUT_PER_1M = 25.0  # reasoning tokens are billed as output
 
 
 class SarvamError(Exception):
@@ -87,21 +95,29 @@ class Usage:
     stt_seconds: float = 0.0
     translate_chars: int = 0
     tts_chars: int = 0
+    llm_in_tokens: int = 0
+    llm_out_tokens: int = 0
 
     def cost_inr(self) -> float:
         return (
             self.stt_seconds / 60 * PRICE_STT_PER_MIN
             + self.translate_chars / 1000 * PRICE_TRANSLATE_PER_1K
             + self.tts_chars / 1000 * PRICE_TTS_PER_1K
+            + self.llm_in_tokens / 1e6 * PRICE_LLM_IN_PER_1M
+            + self.llm_out_tokens / 1e6 * PRICE_LLM_OUT_PER_1M
         )
 
     def as_dict(self) -> dict:
-        return {
+        d = {
             "stt_seconds": round(self.stt_seconds, 1),
             "translate_chars": self.translate_chars,
             "tts_chars": self.tts_chars,
             "cost_inr": round(self.cost_inr(), 2),
         }
+        if self.llm_in_tokens or self.llm_out_tokens:
+            d["llm_in_tokens"] = self.llm_in_tokens
+            d["llm_out_tokens"] = self.llm_out_tokens
+        return d
 
 
 # ---- request builders (pure, unit-tested) ----
@@ -247,10 +263,11 @@ class SarvamClient:
         finally:
             await session.close()
 
-    async def _post_json(self, path: str, body: dict) -> dict:
+    async def _post_json(self, path: str, body: dict, timeout: float | None = None) -> dict:
         for attempt in range(self._retries + 1):
             try:
-                r = await self._http.post(f"{self._base}{path}", json=body)
+                kwargs = {"timeout": timeout} if timeout else {}
+                r = await self._http.post(f"{self._base}{path}", json=body, **kwargs)
                 if r.status_code == 200:
                     return r.json()
                 err = error_for_status(r.status_code, r.text)
@@ -282,6 +299,40 @@ class SarvamClient:
             self.usage.translate_chars += len(piece)
             out.append(str(data.get("translated_text", "")).strip())
         return " ".join(p for p in out if p)
+
+    async def chat(
+        self,
+        messages: list[dict],
+        *,
+        model: str = CHAT_MODEL,
+        json_mode: bool = False,
+        max_tokens: int = 4096,
+        reasoning_effort: str | None = "low",
+        temperature: float = 0.3,
+        timeout: float = CHAT_TIMEOUT_S,
+    ) -> str:
+        """One chat completion; returns the reply text (reasoning is not included)."""
+        body: dict = {
+            "model": model,
+            "messages": messages,
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+            "reasoning_effort": reasoning_effort,
+        }
+        if json_mode:
+            body["response_format"] = {"type": "json_object"}
+        data = await self._post_json("/v1/chat/completions", body, timeout=timeout)
+        usage = data.get("usage") or {}
+        self.usage.llm_in_tokens += int(usage.get("prompt_tokens") or 0)
+        self.usage.llm_out_tokens += int(usage.get("completion_tokens") or 0)
+        try:
+            choice = data["choices"][0]
+            content = choice["message"].get("content") or ""
+        except (KeyError, IndexError, TypeError):
+            raise SarvamError(f"unexpected chat reply: {json.dumps(data)[:300]}") from None
+        if choice.get("finish_reason") == "length" and not content.strip():
+            raise SarvamError("the summary ran out of room (max_tokens)", retryable=True)
+        return content
 
     async def tts_stream(
         self, text: str, lang: str, speaker: str | None = None, sample_rate: int = TTS_RATE

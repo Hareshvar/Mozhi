@@ -33,11 +33,13 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "voices": {"en": None, "ta": None, "hi": None},
     "translating_tone": True,
     "switch_default_devices": True,  # during calls: default output = speakers, mic = CABLE Output
-    "consent_line": True,
-    "readback_every_number": False,
+    "consent_line": True,  # True: Mozhi says the intro line; False: "I'll tell them myself"
+    "readback": True,  # number read-back cards and questions (F11)
+    "readback_every_number": False,  # the PRD guardrail: read back every number, times too
+    "summary": True,  # write the after-call summary with Sarvam's LLM (F12)
     "dark_mode": False,
     "cost_cap": {"per_call_inr": None, "per_month_inr": None},
-    "last_glossary": [],  # the per-call glossary from Before the call (used from Phase 5)
+    "last_glossary": [],  # the per-call words from Before the call
 }
 
 

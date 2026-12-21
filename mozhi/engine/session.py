@@ -19,6 +19,16 @@ Architecture.md §3, §5, §7. Phase 4 adds:
   inferred from its audio sessions.
 - **"Translating…" tone** into the call when the host stops talking (F13).
 
+Phase 5 adds (Architecture.md §6, §12):
+- **Glossary** (F10) in both pipelines.
+- **Number check and read-back** (F11): every turn's numbers are compared with
+  its translation. The host's numbers get a spoken question to the other side;
+  the other side's numbers get a card for the host (Correct / Repeat).
+- **Consent line** (F22): said once in their language when they are first
+  heard, or when the host presses "Play intro".
+- **Flag this turn**, and **cost caps**: near a cap Mozhi warns; at the cap both
+  sides go to pass-through until the host chooses to keep translating.
+
 With wired headphones that share the laptop speakers' endpoint, the call apps
 are turned down to 15% and the capture is boosted by +16.5 dB (§3.4); both are
 put back when the call ends.
@@ -61,6 +71,10 @@ from mozhi.engine.pipeline import (
     summarize,
 )
 from mozhi.engine.routing import LANGUAGE_NAMES, plan
+from mozhi.features import cues
+from mozhi.features.glossary import Glossary
+from mozhi.features.numbers import analyze, public
+from mozhi.features.readback import CONFIRMED, ReadbackTracker
 from mozhi.sarvam.client import TTS_RATE, SarvamClient
 from mozhi.storage.calls import CallRecord
 
@@ -75,13 +89,17 @@ HEARTBEAT_S = 10.0  # free reachability check while online
 RETRY_DELAYS_S = (1.0, 2.0, 4.0, 8.0, 15.0)  # offline: probe again after these, then every 15 s
 PREROLL_S = 0.3
 
+COST_WARN_AT = 0.8  # warn at 80% of a cost cap
+COST_EMIT_S = 2.0
+
 # Status values shown in the live window's pill.
-LISTENING, WORKING, ST_PAUSED, OFFLINE, NO_HEADPHONES = (
+LISTENING, WORKING, ST_PAUSED, OFFLINE, NO_HEADPHONES, CAPPED = (
     "listening",
     "translating",
     "paused",
     "offline",
     "headphones",
+    "capped",
 )
 
 WIRED_TEXT = (
@@ -100,6 +118,11 @@ OFFLINE_TEXT = (
 HEADPHONES_LOST_TEXT = (
     "Your headphones disconnected. Translation is paused until you reconnect them. "
     "Mozhi won't switch to the laptop speakers."
+)
+COST_NEAR_TEXT = "This call has used ₹{cost:.0f} of your ₹{cap:.0f} {which} limit."
+COST_CAP_TEXT = (
+    "You've reached your ₹{cap:.0f} {which} limit. Mozhi has stopped translating: you're "
+    "both hearing each other untranslated."
 )
 HEADPHONES_REOPEN_FAILED = (
     "Your headphones are back, but Mozhi couldn't reopen them. End the call and start again."
@@ -137,6 +160,14 @@ class CallConfig:
     switch_defaults: bool = (
         True  # Windows defaults -> laptop speakers / CABLE Output during the call
     )
+    glossary: list = field(default_factory=list)  # saved terms (dicts) and per-call words
+    glossary_words: list[str] = field(default_factory=list)  # per-call words, for the record
+    readback: bool = True
+    readback_every_number: bool = False
+    consent: str = "mozhi"  # "mozhi": Mozhi says the intro line; "self": the host says it
+    cost_cap_call: float | None = None  # ₹ per call
+    cost_cap_month: float | None = None  # ₹ per month
+    month_spent: float = 0.0  # ₹ already spent this month before this call
 
 
 class LoopbackSource:
@@ -194,6 +225,15 @@ class CallSession:
         self._offline_since = 0.0
         self._recovering: asyncio.Task | None = None
         self._tone = None
+        # Phase 5
+        self.glossary = Glossary.build(cfg.glossary)
+        self.readbacks = ReadbackTracker(cfg.readback_every_number)
+        self.intro_played = False
+        self.capped = False
+        self._cap_lifted = False
+        self._cost_warned = ""
+        self._cost_sent = -1.0
+        self._cost_emit_at = 0.0
 
     # ---- control (thread-safe: the UI calls these from its own thread) ----
 
@@ -208,6 +248,18 @@ class CallSession:
 
     def mute_speakers(self) -> None:
         self._call_soon(lambda: asyncio.ensure_future(self._mute_speakers()))
+
+    def play_intro(self) -> None:
+        self._call_soon(self._play_intro)
+
+    def readback_action(self, card_id: str, action: str) -> None:
+        self._call_soon(self._readback_action, card_id, action)
+
+    def flag_turn(self, side: str, turn: int, flagged: bool) -> None:
+        self._call_soon(self._flag_turn, side, turn, flagged)
+
+    def lift_cap(self) -> None:
+        self._call_soon(self._lift_cap)
 
     def _call_soon(self, fn, *args) -> None:
         loop = self._loop
@@ -225,7 +277,7 @@ class CallSession:
 
     # ---- events and warnings ----
 
-    def _emit(self, side: str, kind: str, **data) -> None:
+    def _emit(self, side: str, kind: str, /, **data) -> None:
         try:
             self._on_event(side, kind, data)
         except Exception:  # noqa: BLE001
@@ -248,6 +300,8 @@ class CallSession:
     def _update_status(self) -> None:
         if not self.headphones_ok:
             status = NO_HEADPHONES
+        elif self.capped:
+            status = CAPPED
         elif not self.online:
             status = OFFLINE
         elif self.user_paused:
@@ -274,7 +328,7 @@ class CallSession:
             return
         if not self.headphones_ok:
             out_mode = inc_mode = PAUSED
-        elif not self.online:
+        elif not self.online or self.capped:
             out_mode = PAUSED if self.user_paused else PASSTHROUGH
             inc_mode = PASSTHROUGH
         else:
@@ -571,6 +625,7 @@ class CallSession:
             if self.gate is not None:
                 for result in self.gate.poll():
                     log.info("echo check: %s", result)
+            self._check_cost()
             self._update_status()
             await asyncio.sleep(WATCH_S)
 
@@ -584,25 +639,167 @@ class CallSession:
                 self.echo_filter.remember(data.get("source", ""))
             if side == "you" and kind == "speech_end":
                 self._play_tone()
+            if side == "them" and kind == "speech_end" and not self.intro_played:
+                if self.cfg.consent == "mozhi":
+                    self._play_intro()  # they're on the line: tell them (LIFE-09)
             if kind == "turn_failed":
                 self._on_failure(data)
-            if kind == "turn_done" and self.record is not None:
-                self.record.add_turn(
-                    "You" if side == "you" else "Them",
-                    direction.source,
-                    direction.target,
-                    data.get("wall_start", 0.0),
-                    data.get("source_text", ""),
-                    data.get("target_text", ""),
-                    dropped=data.get("dropped", ""),
-                    error=data.get("error", ""),
-                )
-                self._write_metrics()
+            if kind == "turn_done":
+                self._turn_done(side, direction, data)
             self._emit(side, kind, **data)
             if kind in ("speech_end", "turn_done", "voice_start"):
                 self._update_status()
 
         return handle
+
+    def _pipeline(self, side: str) -> Pipeline | None:
+        return self.outgoing if side == "you" else self.incoming
+
+    def _find_turn(self, side: str, index) -> Turn | None:
+        p = self._pipeline(side)
+        if p is None or not isinstance(index, int):
+            return None
+        return next((t for t in p.turns if t.index == index), None)
+
+    def _turn_done(self, side: str, direction, data: dict) -> None:
+        turn = self._find_turn(side, data.get("turn"))
+        announcement = data.get("announcement", "")
+        if side == "them" and turn is not None and not announcement:
+            self._incoming_numbers(turn, data)
+        key = f"{'mozhi' if announcement else side}-{data.get('turn')}"
+        card = self.readbacks.cards.get(f"{side}-{data.get('turn')}")
+        if self.record is not None:
+            self.record.add_turn(
+                "Mozhi" if announcement else ("You" if side == "you" else "Them"),
+                direction.source,
+                direction.target,
+                data.get("wall_start", 0.0),
+                "" if announcement else data.get("source_text", ""),
+                data.get("target_text", ""),
+                dropped=data.get("dropped", ""),
+                error=data.get("error", ""),
+                key=key,
+                numbers=data.get("numbers") or {},
+                readback={"values": card.values, "state": card.state} if card else {},
+                flagged=bool(data.get("flagged")),
+                announcement=announcement,
+                glossary_note=data.get("glossary_note", ""),
+            )
+            self._write_metrics()
+
+    # ---- numbers and read-back (F11) ----
+
+    def _outgoing_speech(self, turn: Turn, text: str) -> str:
+        """The host's sentence, plus a question asking them to confirm its numbers."""
+        d = self.outgoing_dir
+        turn.numbers = analyze(turn.source_text, d.source, text, d.target)
+        if not self.cfg.readback:
+            return text
+        card = self.readbacks.for_outgoing(turn.index, turn.numbers)
+        if card is None:
+            return text
+        self._emit("call", "readback", **card.as_event())
+        question = cues.confirmation_question(card.spoken, d.target)
+        return f"{text} {question}" if question else text
+
+    def _incoming_numbers(self, turn: Turn, data: dict) -> None:
+        d = self.incoming_dir
+        turn.numbers = analyze(turn.source_text, d.source, turn.target_text, d.target)
+        data["numbers"] = public(turn.numbers)
+        if turn.dropped in ("paused", "offline") or not turn.target_text:
+            return
+        answered = self.readbacks.answer(turn.source_text, turn.target_text)
+        if answered is not None:
+            log.info("their yes confirmed %s", answered.values)
+            self._emit("call", "readback", **answered.as_event())
+            self._record_readback(answered)
+        if self.cfg.readback:
+            card = self.readbacks.for_incoming(turn.index, turn.numbers)
+            if card is not None:
+                self._emit("call", "readback", **card.as_event())
+
+    def _record_readback(self, card) -> None:
+        if self.record is not None:
+            self.record.update_turn(card.id, readback={"values": card.values, "state": card.state})
+
+    def _readback_action(self, card_id: str, action: str) -> None:
+        if action == "correct":
+            card = self.readbacks.correct(card_id)
+        elif action == "repeat":
+            card = self.readbacks.repeat(card_id)
+            if card is not None and self.outgoing is not None:
+                said = self.outgoing.announce(
+                    cues.REPEAT_REQUEST.get(self.cfg.they_speak, cues.REPEAT_REQUEST["en"]),
+                    "repeat",
+                )
+                if said is None:  # paused or offline: nothing can be said into the call
+                    card.repeats -= 1
+                else:
+                    self.echo_filter.remember(cues.REPEAT_REQUEST["en"])
+        else:
+            return
+        if card is not None:
+            self._emit("call", "readback", **card.as_event())
+            self._record_readback(card)
+
+    # ---- consent line (F22) ----
+
+    def _play_intro(self) -> None:
+        if self.intro_played or self.outgoing is None:
+            return
+        text = cues.CONSENT_LINE.get(self.cfg.they_speak, cues.CONSENT_LINE["en"])
+        if self.outgoing.announce(text, "consent") is None:
+            return  # paused or offline; the host can press "Play intro" later
+        self.intro_played = True
+        self.echo_filter.remember(cues.CONSENT_LINE["en"])
+        self._emit("call", "intro", played=True, auto=self.cfg.consent == "mozhi")
+
+    # ---- flag this turn ----
+
+    def _flag_turn(self, side: str, index: int, flagged: bool) -> None:
+        turn = self._find_turn(side, index)
+        if turn is not None:
+            turn.flagged = bool(flagged)
+        if self.record is not None:
+            self.record.update_turn(f"{side}-{index}", flagged=bool(flagged))
+        self._emit("call", "flagged", side=side, turn=index, flagged=bool(flagged))
+
+    # ---- cost (Architecture.md §12) ----
+
+    def _check_cost(self) -> None:
+        cost = self.client.usage.cost_inr()
+        now = time.perf_counter()
+        if abs(cost - self._cost_sent) >= 0.05 and now - self._cost_emit_at >= COST_EMIT_S:
+            self._cost_sent, self._cost_emit_at = cost, now
+            self._emit("call", "cost", inr=round(cost, 2))
+        limits = []
+        if self.cfg.cost_cap_call:
+            limits.append(("per-call", float(self.cfg.cost_cap_call), cost))
+        if self.cfg.cost_cap_month:
+            limits.append(("monthly", float(self.cfg.cost_cap_month), self.cfg.month_spent + cost))
+        if not limits or self._cap_lifted:
+            return
+        which, cap, spent = max(limits, key=lambda x: x[2] / x[1])
+        if spent >= cap and not self.capped:
+            self.capped = True
+            log.warning("cost cap reached: ₹%.2f of ₹%.2f (%s)", spent, cap, which)
+            self._clear_warning("cost_near")
+            self._warn("cost_cap", COST_CAP_TEXT.format(cap=cap, which=which), "lift_cap", "block")
+            self._apply_modes()
+        elif spent >= COST_WARN_AT * cap and not self.capped and self._cost_warned != which:
+            self._cost_warned = which
+            self._warn(
+                "cost_near", COST_NEAR_TEXT.format(cost=spent, cap=cap, which=which), level="info"
+            )
+
+    def _lift_cap(self) -> None:
+        """The host chose to keep translating past the cap, for this call."""
+        self._cap_lifted = True
+        if self.capped:
+            self.capped = False
+            log.info("cost cap lifted for this call")
+            self._clear_warning("cost_cap")
+            self._apply_modes()
 
     def _play_tone(self) -> None:
         """The soft "Translating…" pip into the call, if nothing else is playing there."""
@@ -652,6 +849,30 @@ class CallSession:
             },
             "offline_periods": self.offline_periods,
             "usage": self.client.usage.as_dict(),
+            "glossary_terms": len(self.glossary),
+            "readback": self.readbacks.summary(),
+            "number_mismatches": sum(
+                len((t.numbers or {}).get("mismatch", []))
+                for p in (self.outgoing, self.incoming)
+                if p is not None
+                for t in p.turns
+            ),
+            "flagged_turns": sum(
+                1
+                for p in (self.outgoing, self.incoming)
+                if p is not None
+                for t in p.turns
+                if t.flagged
+            ),
+            "intro_played": self.intro_played,
+            "consent": self.cfg.consent,
+            "cost_cap": {
+                "per_call_inr": self.cfg.cost_cap_call,
+                "per_month_inr": self.cfg.cost_cap_month,
+                "month_spent_before_inr": self.cfg.month_spent,
+                "reached": self.capped,
+                "lifted": self._cap_lifted,
+            },
             "outgoing": side(self.outgoing),
             "incoming": side(self.incoming),
         }
@@ -674,7 +895,13 @@ class CallSession:
             self._close_devices()  # whatever opened before the failure
             raise
         self.started_at = datetime.now()
-        self.record = CallRecord(cfg.you_speak, cfg.they_speak, self.started_at, self._record_root)
+        self.record = CallRecord(
+            cfg.you_speak,
+            cfg.they_speak,
+            self.started_at,
+            self._record_root,
+            glossary=[t.term for t in self.glossary.terms],
+        )
         self.outgoing = Pipeline(
             self.outgoing_dir,
             self.client,
@@ -682,6 +909,8 @@ class CallSession:
             [self.tap],
             voice=cfg.voices.get(cfg.they_speak),
             on_event=self._side_handler("you"),
+            glossary=self.glossary,
+            speak_hook=self._outgoing_speech,
         )
         self.incoming = Pipeline(
             self.incoming_dir,
@@ -693,6 +922,7 @@ class CallSession:
             caption_stt=cfg.caption_stt,
             max_backlog_s=cfg.queue_cap_s,
             turn_filter=self._echo_check if cfg.echo_text_check else None,
+            glossary=self.glossary,
         )
         if self.user_paused:  # paused before the call started
             self.outgoing.set_mode(PAUSED)
@@ -707,8 +937,12 @@ class CallSession:
             mic.start()
             await asyncio.to_thread(loopback.start)
             self._devices.append(loopback)
-            self._emit("call", "started", folder=str(self.record.dir), wired=self.wired)
+            self._emit(
+                "call", "started", folder=str(self.record.dir), call_id=self.record.dir.name,
+                wired=self.wired,
+            )  # fmt: skip
             self._emit("call", "status", status=self.status)
+            self._emit("call", "intro", played=False, auto=cfg.consent == "mozhi")
             tasks = [
                 asyncio.create_task(self.outgoing.run(), name="outgoing"),
                 asyncio.create_task(self.incoming.run(), name="incoming"),
@@ -743,13 +977,18 @@ class CallSession:
                 self.offline_periods[-1]["seconds"] = round(
                     time.perf_counter() - self._offline_since, 1
                 )
+            self.readbacks.finish()
+            for card in self.readbacks.cards.values():
+                if card.state != CONFIRMED:
+                    self._record_readback(card)
             if self.record is not None:
-                self.record.end()
+                self.record.end(cost_inr=self.client.usage.cost_inr())
                 self._write_metrics()
             self._emit(
                 "call",
                 "ended",
                 folder=str(self.record.dir) if self.record else "",
+                call_id=self.record.dir.name if self.record else "",
                 fatal=str(fatal) if fatal else "",
                 ended=time.time(),
             )
