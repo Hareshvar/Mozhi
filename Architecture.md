@@ -326,33 +326,61 @@ The incoming direction also has a **Gated** flag. While the flag is set, capture
 
 ### 6.1 Glossary (F10)
 
-- Stored in `glossary.json`. It holds a saved list (applied to every call) plus per-call words added on the "Before the call" screen.
-- **Before translation:** each glossary term in the source text is replaced with a placeholder token that the translator leaves alone (for example `⟦G1⟧`). Matching is case-insensitive, on whole words, longest term first.
-- **After translation:** placeholders are swapped back to the original term.
-- **TTS:** terms are passed through as written. If Bulbul mispronounces a term, an optional "say it as" spelling can be stored next to it.
-- If Sarvam Translate's own glossary or "do not translate" support turns out to be reliable, it replaces the placeholder method behind the same interface.
+Built in `features/glossary.py`.
+
+- **Storage:** the saved list is in `glossary.json` and applies to every call. Per-call words are added on the "Before the call" screen. A saved word and a per-call word with the same name are merged, never duplicated.
+- **Each term can carry two extras:**
+  - **say it as:** a spelling for the voice only ("S K U").
+  - **heard as:** other spellings speech-to-text may write for it ("கோயம்புத்தூர்", "कोयंबटूर"), so the term is still matched.
+- **Matching:**
+  - Case-insensitive, on whole words, longest term first.
+  - A Tamil word keeps its case ending. "கோயம்புத்தூருக்கு" is matched even though the vowel sign replaces the final virama, and the ending is kept after a hyphen: "Coimbatore-க்கு". That is the form Sarvam and readers use for an English word with a Tamil ending.
+- **Placeholders:** they look like product codes ("XQ1").
+  - Probe on 21 Dec 2026 (en→ta, en→hi, ta→hi, hi→ta): "XQ1" survived 4 of 4. "[[1]]" and "ZZ1ZZ" each survived 3 of 4. "⟦G1⟧" made the Tamil worse.
+  - Sarvam Translate has no glossary or do-not-translate field, so placeholders stay.
+- **Which comes first depends on the source language** (live test, 21 Dec 2026):
+  - **From English:** placeholders first. Sarvam keeps them and translates well around them. If one is lost, Mozhi translates again plainly.
+  - **From Tamil or Hindi:** a plain translation first, then a check that every term came through, in any of its spellings. With placeholders, ta→hi garbled the meaning in every form tried (hyphen, glued, bare), while the plain translation was right and already kept the names. Placeholders are only the fallback. If both tries lose a term, Mozhi keeps the one that lost fewer.
+- **If a term is still lost**, the turn is flagged ("glossary: SKU may have been translated").
+- **Into English** there is no translate step, because speech goes straight to English. There the glossary fixes spelling instead: every heard-as spelling and capitalisation becomes the term as written.
+- **Live round trip:** 3 rounds × 6 directions with three terms ("Murugan Steels", "Coimbatore", "SKU"). Into English went through the real path, Bulbul speech then STT-translate.
+  - Result: 17 of 18 kept every term.
+  - The one miss was hi→ta losing "SKU 4471" in 1 of 3 tries. It was flagged on screen, and the number check also catches the lost 4471.
 
 ### 6.2 Number read-back (F11)
 
+Built in `features/numbers.py` and `features/readback.py`.
+
 **Detection.** On every turn, Mozhi pulls numbers, units, prices and dates from both the source text and the translation:
-- Digits, Indian grouping (1,20,000), lakh and crore, and words in English, Tamil and Hindi
-- Currency (₹, rupees, ரூபாய், रुपये)
-- Units: units, pieces, boxes, kg, tonnes, mm, m, ft, pallets
-- Dates and times, including relative ones ("tomorrow", "Friday")
+- Digits, Indian grouping (1,20,000), lakh and crore, "k", "dozen".
+- Number words in English, Tamil (with sandhi forms such as இருபத்தஞ்சு) and Hindi (1–99, हज़ार, लाख, करोड़, and डेढ़ / ढाई / साढ़े / सवा / पौने).
+- Currency (₹, rupees, ரூபாய், रुपये), percentages, and units (units, pieces, boxes, kg, tonnes, mm, m, ft, pallets…).
+- Dates and times, including relative ones: tomorrow, நாளைக்கு, परसों, Friday, வெள்ளிக்கிழமை, "4 in the evening".
 
-All values are normalised to a canonical form (`1200 units`, `₹485`, `2026-12-24`, `10:00`).
+Values are normalised (`1,200 units`, `₹5,82,000`, `Fri, 25 Dec`, `4:00 PM`).
 
-**Cross-check.** If the source and translation disagree on a value, the turn is flagged and the number chip shows a warning outline.
+**Digits before translating.** Number words of 10 and above are rewritten as digits before Translate ("ஆயிரத்து இருநூறு பீஸுக்கு" → "1200-க்கு பீஸ்"). Live test on 21 Dec 2026, 114 sentences × 2 target languages = 228 translations:
 
-**Numbers the other side says.** A read-back card appears for the host: "Did they say **1,200 units**?"
-- **Correct** marks the number as confirmed.
-- **Repeat** speaks a short request into the call, in the other person's language, asking them to repeat the number.
+| Run | Translations with every number intact |
+| --- | --- |
+| Raw text sent | 212 of 228 |
+| Digits sent | 228 of 228 (after two parser fixes) |
 
-**Numbers the host says.** After the translated sentence, Mozhi speaks a short confirmation question to the other side in their language: "1,200 units by 15 January — correct?"
+In the raw run, Sarvam itself changed numbers 10 times: 5,82,000 → 5,80,000 four times, 1,200 → 2000 twice, "150" became "a hundred", "12 boxes" became "11 o'clock" twice, and ढाई came out in Telugu script.
 
-**After the call.** Confirmed and flagged numbers are stored with the turn and listed in the summary.
+**Extraction accuracy:** 171 of 171 values (100%) on the 114-sentence set (`tests/data/number_set.json`, `tools/number_accuracy.py`).
 
-**Guardrail from the PRD.** A setting turns on read-back for every turn that contains a number, not just the highlighted ones.
+**Cross-check.** The values that matter are compared between source and translation: money, percentages, dates, times, and anything 10 or above. Small counts are left out because the two languages phrase them differently. A disagreement is flagged on the caption ("Number check: said 5,82,000, translated 5,80,000") and outlines the number chip.
+
+**Numbers the other side says.** A card appears for the host: "Did they say **1,200 boxes**?" A number lost in translation is added to the card from their own words.
+- **Correct** confirms the number.
+- **Repeat** says a short request into the call, in their language. It can be used twice per card. If it can't be said (Mozhi is paused or offline), the card says "Ask in your own words".
+
+**Numbers the host says.** The confirmation question is added to the end of the translated sentence ("…1,200 யூனிட். சரியா?"). The other person's next turn answers it: a clear yes in en/ta/hi within 45 s confirms it.
+
+**After the call.** Each turn stores its numbers and read-back state. Cards never answered are marked "not confirmed". The summary takes "confirmed" from these states, never from the LLM.
+
+**Guardrail from the PRD.** The "Read back every number" setting also includes times of day and small counts.
 
 ### 6.3 "Translating…" cue (F13)
 
@@ -361,28 +389,61 @@ All values are normalised to a canonical form (`1200 units`, `₹485`, `2026-12-
 
 ### 6.4 Consent intro line (F22, from PRD risks)
 
-At call start, Mozhi speaks one line into the call in the other person's language: "This call is being translated by Mozhi." It is pre-generated with TTS and cached per language and voice, so it plays instantly.
+One line, in the other person's language: "This call is being translated by Mozhi, an AI translator."
+- **When it plays:** when the other person **first speaks**, not when Mozhi starts. At start they may not have joined yet, and a line nobody hears doesn't count as consent. It plays after their first sentence's translation.
+- **Not while paused or offline.** The live window then shows **Play intro** for later.
+- **"I'll tell them myself"** in Settings turns the automatic line off. The live window still offers **Say it now**.
+- It is generated with TTS when it plays, like any turn: the first audio arrives in about 0.3 s, so no cache is needed. The echo filter learns the line, so Mozhi doesn't translate its own words back.
 
 ### 6.5 Voice choice (F14)
 
-- In Settings, the host picks one voice per language (male or female) from Bulbul's catalogue, with a preview button.
-- Defaults are chosen during setup.
-- Voice IDs are stored in settings; the list is fetched or hard-coded from Sarvam's documented catalogue.
+Sarvam's Bulbul v4 Flash list has about 220 voices. Only four are made for Tamil, and all four are male (vijay_ta_narration, aravind_ta_ads, aravind_ta_suspense, gokul_ta_narration). Sarvam gives no gender field, so gender is taken from the voice name.
+
+Female voices made for other languages were checked speaking Tamil, Hindi and English, and all three work:
+
+| Voice | Made for |
+| --- | --- |
+| simran_en_conversation | English |
+| ishita_en_customer | English |
+| ritu_hi_conversation | Hindi |
+| roopa_hi_conversational | Hindi |
+| kavitha_te_conversation | Telugu |
+
+Male: shubh_enhi_ads and rahul_hi_conversational also work in all three languages.
+
+Settings and setup list 11 voices per language, grouped Male and Female, each with a preview. A voice made for another language is marked "(Hindi voice)" and so on. The note says there is no female Tamil voice yet.
 
 ### 6.6 After-call summary (F12)
 
-1. On **End**, the transcript (both languages, with speaker labels, times and confirmed numbers) is sent to the Sarvam LLM.
-2. The LLM returns **structured JSON**:
+Built in `features/summary.py`, with sarvam-105b through `POST /v1/chat/completions` (JSON mode, low reasoning). It costs about ₹0.02 per call (₹10 per 1M input tokens, ₹25 per 1M output tokens).
+
+1. **When:** on End, if the call had turns and the setting is on. It runs in the background, and the After the call screen shows "Writing the summary…". **Try again** reruns it.
+2. **Prompt:** the transcript lines (what was said and how the other side heard it, plus read-back confirmations and number warnings), the call date, and the two languages. Announcements are left out. Calls over 24,000 characters are split into parts and the parts merged.
+3. **The LLM returns:**
    ```json
    {
      "decisions":    [{"text": "...", "text_other": "..."}],
-     "numbers":      [{"label": "...", "value": "...", "confirmed": true}],
-     "action_items": [{"text": "...", "text_other": "...", "owner": "...", "due": "YYYY-MM-DD"}]
+     "numbers":      [{"label": "...", "label_other": "...", "value": "...", "confirmed": false}],
+     "action_items": [{"text": "...", "text_other": "...", "owner": "host|other|name", "due": "YYYY-MM-DD", "when_said": "tomorrow"}]
    }
    ```
-3. Numbers in the summary are checked against the numbers found by the read-back module. Any disagreement is flagged, never silently replaced.
-4. **Copy for WhatsApp** builds plain text with simple `*bold*` headings, in English followed by the other language.
-5. The summary step sits behind a `SummaryProvider` interface: Sarvam by default, Groq or another provider as a drop-in.
+4. **Checked in code, not trusted:**
+   - **"Confirmed"** comes from the call's read-back, not the LLM.
+   - **A number nobody said** is marked "check" ("Not heard on the call: 7%").
+   - **Read-back numbers the LLM left out** are added: confirmed ones as "Confirmed on the call", the others as "Said on the call, not confirmed".
+   - **Due dates** are worked out by Mozhi's own date parser from `when_said` ("tomorrow", "this evening"). A date before the call or over a year away is dropped. The LLM left dates out or got the year wrong in about 1 run in 5.
+   - **Language check:** every field must be in its language. Tamil and Hindi may carry English trade words but need their own script and never the other Indian script. Swapped fields are swapped back. Otherwise the LLM is asked once more, and as a last resort Sarvam Translate redoes the field, kept only if every number survives.
+   - **An unreadable or empty reply** is asked again once.
+5. **Accuracy:** 3 test transcripts (`tests/data/summary_calls.json`: en↔ta textile order, en↔hi freight quote, ta↔hi spice order) scored by `tools/summary_accuracy.py`. A run passes when every expected number and owner/due pair is present, nothing forbidden appears, and every field is in its language.
+
+   | Version | Runs passed |
+   | --- | --- |
+   | First prompt (low / medium / high reasoning) | 5, 6 and 5 of 9 |
+   | Final: code checks above, plus the owner rule ("the person asked is the owner") | 12 of 12, at low reasoning |
+
+   Medium or high reasoning did not help.
+6. **Copy for WhatsApp:** plain text with `*bold*` headings, the host's language first, then the other's, with ✓ for confirmed numbers and ⚠ for ones to check. **Save transcript** writes Markdown with the summary at the top.
+7. **The provider** sits behind the `SummaryProvider` interface (`name`, `complete(system, user)`, optional `translate`), so Groq or another LLM is a drop-in.
 
 ### 6.7 Captions and transcript (F7)
 
@@ -564,9 +625,10 @@ secrets.bin            # Sarvam key, encrypted with Windows DPAPI (current user)
 glossary.json          # saved glossary
 calls/
   2026-12-24_1030/
-    transcript.md      # both languages, speakers, times, number flags
-    summary.json       # structured summary
-    metrics.json       # per-turn timestamps, no audio
+    call.json          # the call as data: turns, numbers, read-backs, flags, cost
+    transcript.md      # readable copy, rewritten at the end with flags and read-backs
+    summary.json       # structured summary (after the call)
+    metrics.json       # per-turn timings and counts, no audio
 logs/
   mozhi.log            # rotating; never contains audio or the API key
 ```
@@ -575,6 +637,7 @@ logs/
 - The API key never appears in settings, logs, or anything shared.
 - Transcripts and summaries are saved only on the host's laptop (PRD privacy requirement). "Save transcript" lets the host export a copy wherever they choose.
 - The other side is told by the consent line (6.4).
+- **History** lists the call folders newest first. Calls from before Phase 5, which have no `call.json`, are read from `metrics.json`. **Delete call** removes the folder (not while that call is running). Call ids are checked against `YYYY-MM-DD_HHMM`, so the UI can never name a path outside `calls\`.
 
 ---
 
@@ -592,7 +655,12 @@ To measure the PRD's success metrics, each call writes `metrics.json`:
 
 Listener-understood and comfort scores come from the post-call form, outside the app.
 
-**Cost guard (PRD risk):** an optional per-call and per-month character/minute cap in Settings. Near the cap Mozhi warns; at the cap it switches to pass-through.
+**Cost guard (PRD risk), built:**
+- **Limits:** Settings has an optional per-call and per-month limit in ₹. The month total is the sum of `cost_inr` in this month's `call.json` files, summaries included.
+- **Live window:** shows the call's running cost.
+- **At 80%:** an info warning.
+- **At the limit:** a blocking warning, and both directions switch to pass-through: the two people hear each other directly and nothing goes to Sarvam. **Keep translating** lifts the limit for the rest of that call.
+- **Rates:** STT ₹30/hour, Translate ₹20 per 10K characters, TTS ₹20 per 10K characters, LLM ₹10/₹25 per 1M tokens.
 
 ---
 
@@ -647,8 +715,10 @@ Follows the PRD release plan, adjusted for the decisions above. Each phase ends 
 | Wired-jack users hear faint original audio | Accepted with a clear warning; recommend Bluetooth/USB |
 | Bluetooth headphone latency adds ~150–250 ms to what the host hears | Within budget; noted in the setup guide |
 | Some audio drivers behave differently with endpoint mute | Test B shows volume 0 works as a fallback; the pre-call check can use it if mute fails |
-| Voice catalogue | Only five Bulbul v4 Flash voices are confirmed (four Tamil-named, one en/hi); all are male. Female voices to be confirmed from Sarvam's catalogue for F14 |
+| Voice catalogue | Resolved for now: no female Tamil voice exists, so female voices made for English, Hindi and Telugu are offered for Tamil (§6.5). Recheck when Sarvam adds Tamil voices |
 | Echo-gate threshold (0.55) | Set from synthetic tests; tune in a live speakerphone call |
+| Summary quality on real calls | 12 of 12 on 3 written test transcripts (§6.6); real calls are messier. Numbers and dates are checked in code, and the host can Try again. Recheck on the Phase 6 field calls |
+| Hindi → Tamil drops a code-like term at the end of a sentence ("SKU 4471", 1 in 3) | Flagged on screen by the glossary and number checks; not fixable on Mozhi's side |
 | Headphones reconnecting mid-call | A new stream is opened from PortAudio's cached device list; may fail for a Bluetooth device that changed index (then: end and restart the call). Test in Phase 4 failure tests |
 
 ---

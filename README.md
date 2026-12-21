@@ -6,7 +6,7 @@ Live two-way voice translation for desktop calls between English, Tamil and Hind
 - How it's built: [Architecture.md](Architecture.md)
 - Build plan: [Implementation.md](Implementation.md)
 
-**Status:** Phase 4 (the app). `python -m mozhi` opens the real app: a setup guide, Before the call (languages, pre-call check), Settings, and a compact live-call window with captions, Pause and End. Reliability is built in: Offline detection with pass-through, an echo-aware gate, and a device monitor. Live tests for Phase 4 are in progress.
+**Status:** Phase 5 (the P1 features). On top of the Phase 4 app (setup guide, pre-call check, live window, Pause, Offline pass-through), Mozhi now has a glossary, number read-back, an after-call summary with Copy for WhatsApp, call history, voice choice with female voices, a consent line, "Flag this turn", cost limits, and dark mode. Live call tests of the Phase 5 features are next.
 
 ## Requirements
 
@@ -73,6 +73,8 @@ tools/
   routing_tests.py  audio routing tests A–D
   run_pipeline.py   run one translation direction and print each turn's timings
   run_call.py       a full two-way call with captions (Phase 3)
+  number_accuracy.py  number extraction score; --live cross-checks real translations
+  summary_accuracy.py summary score on tests/data/summary_calls.json (uses Sarvam)
   tone_source.py    stand-in "call app" for the routing tests
 tests/              unit tests
 ```
@@ -125,9 +127,33 @@ python -m mozhi
 ```
 
 - **Setup guide** (first run, or from Settings): API key, VB-CABLE, headphones, microphone, call-app settings, muting the laptop speakers, Do not disturb, voices, and a 30-second sound test.
-- **Before the call:** "You speak" / "They speak" (any two of English, Tamil, Hindi), a glossary for the call (saved; used from Phase 5), the pre-call check (pass / warn / block), and **Start translating**.
+- **Before the call:** "You speak" / "They speak" (any two of English, Tamil, Hindi), a glossary for the call (added to the saved one from Settings), the pre-call check (pass / warn / block), and **Start translating**.
 - **Live window** (380 × 640, always on top; the main window hides): status pill (Listening, Translating…, Paused, Offline), timer, captions for both sides, warnings with one-click fixes, "Also hearing…", "Catching up…", Pause and End.
 - **Pause** stops listening to your mic and drops anything queued; nothing goes into the call. The other side keeps being translated to you.
 - **Offline:** if Sarvam stops answering (no transcript 2 s after a sentence, a network error, or a missed heartbeat), both sides switch to pass-through (your real voice into the call, theirs into your headphones) and switch back when Sarvam answers again.
 
 Fonts (Anek, Inter, JetBrains Mono, SIL Open Font License) are bundled in `mozhi/ui/web/fonts/`; nothing loads from the internet. To preview a page in a browser with sample data, open `mozhi/ui/web/index.html?dev` or `live.html?dev`.
+
+## Phase 5 features
+
+- **Glossary** (Before the call, and saved in Settings): names and terms kept exactly as written in every direction. Each word can have a "say it as" spelling for the voice and other spellings it gets written as.
+- **Numbers:**
+  - Each caption shows its quantities, prices and dates as chips. A number the translation changed is outlined and noted.
+  - When they say a number, a card asks "Did they say 1,200 boxes?" with **Correct** or **Repeat** (Repeat asks them in their language).
+  - When you say one, Mozhi adds "is that correct?" in their language, and their yes confirms it.
+- **After the call:**
+  - Decisions, numbers and action items in both languages, written by Sarvam's LLM (about ₹0.02). Numbers are checked against the call, and only read-back numbers count as confirmed.
+  - **Copy for WhatsApp**, **Save transcript**, **Try again**.
+- **History:** every past call with its transcript and summary. Delete a call there.
+- **Intro line:** "This call is being translated by Mozhi…" plays in their language when they first speak. Or choose "I'll tell them myself".
+- **Flag this turn** on any caption, to mark a bad translation.
+- **Cost limits** per call and per month: a warning at 80%; at the limit you both hear each other directly until you choose to keep translating.
+
+```powershell
+python tools/number_accuracy.py            # offline: 114 sentences in en/ta/hi
+python tools/number_accuracy.py --live     # with Sarvam (about ₹15)
+python tools/summary_accuracy.py --runs 4  # with Sarvam (about ₹0.25)
+```
+
+Browser previews: `index.html?dev#history`, `index.html?dev#call/2026-12-21_1405` (add `&working`, `&nosum` or `&dark`), `live.html?dev` (add `&cap`).
+

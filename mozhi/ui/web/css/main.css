@@ -71,7 +71,7 @@
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-md); }
 .kv { display: grid; gap: var(--s-md); }
 .kv label { display: grid; gap: 6px; }
-.kv label.row { display: flex; gap: var(--s-md); align-items: center; }
+.kv label.row, .kv div.row { display: flex; gap: var(--s-md); align-items: center; }
 .note { font-size: 13px; color: var(--text-muted); }
 .inline-warning { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; }
 
@@ -80,3 +80,66 @@
 .test-row b { display: inline-flex; align-items: center; gap: 10px; }
 .test-mark { width: 20px; height: 20px; }
 .heard-choice[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+
+/* ---- Phase 5 ---- */
+a { text-decoration-color: var(--border); text-underline-offset: 3px; }
+.seg { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--surface); }
+.seg .btn { border-color: transparent; min-height: 30px; }
+.seg .btn[aria-selected="true"], .seg .btn[aria-checked="true"] { background: var(--accent); color: var(--on-accent); }
+
+/* saved glossary */
+.chip.open { border-color: var(--accent); background: var(--hairline); }
+.chip .chip-term { display: inline-flex; align-items: center; gap: 4px; color: var(--text) !important; font-weight: 500; }
+.chip .chip-term .icon { width: 13px; height: 13px; }
+.term-edit { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-md); margin-top: var(--s-md); padding: var(--s-md);
+  border: 1px dashed var(--border); border-radius: var(--r-md); }
+.term-edit .row { grid-column: 1 / -1; }
+
+/* history */
+.history { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-sm); }
+.history-row { display: grid; grid-template-columns: 1fr 90px 150px 70px 120px; gap: var(--s-md); align-items: center;
+  padding: 14px var(--s-lg); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md);
+  text-decoration: none; transition: background var(--t-state); }
+.history-row:hover { background: var(--hairline); }
+.h-date { display: grid; gap: 2px; }
+.h-sum { display: inline-flex; gap: 6px; align-items: center; justify-self: end; font-size: 13px; }
+.h-sum .icon { width: 15px; height: 15px; }
+.empty { text-align: center; padding: var(--s-xl); color: var(--text-muted); }
+.empty .row { justify-content: center; }
+
+/* after the call */
+.after-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s-md); }
+.after-head h1 { font-size: var(--fs-display); line-height: 1.1; letter-spacing: -0.01em; }
+.after-head .row { margin-top: 8px; flex-wrap: wrap; }
+.sum-list { display: grid; gap: var(--s-md); }
+.sum-card { display: flex; gap: var(--s-md); align-items: flex-start; background: var(--surface-deep); border: 1px solid var(--border);
+  border-radius: var(--r-lg); padding: var(--s-md) var(--s-lg); animation: caption-in var(--t-caption); }
+.sum-card .holes { display: grid; gap: 6px; padding-top: 6px; }
+.sum-card .holes span { width: 8px; height: 8px; border-radius: 50%; border: 1px solid var(--ink-60); background: var(--bg); }
+.sum-body { flex: 1; display: grid; gap: 6px; }
+.tag { display: inline-flex; padding: 2px 12px; border-radius: var(--r-pill); background: var(--hairline); font-size: var(--fs-label); font-weight: 500; letter-spacing: 0.04em; }
+.sum-meta { margin-left: auto; }
+.sum-text { font-size: var(--fs-caption-en); line-height: 1.6; }
+.sum-text.lang-ta, .sum-text.lang-hi { font-size: var(--fs-caption); }
+.sum-numbers { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.sum-numbers li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.sum-numbers li .note { flex-basis: 100%; }
+.sum-numbers .numchip { font-size: 15px; padding: 1px 8px; }
+.conf { display: inline-flex; gap: 4px; align-items: center; }
+.conf .icon { width: 14px; height: 14px; }
+.numchip.warn { background: transparent; color: var(--text); outline: 1.5px dashed var(--accent); outline-offset: -1px; }
+
+/* the transcript, as olai strips (as in the live window) */
+.transcript { display: grid; gap: 10px; }
+.transcript .cap { flex-direction: column; gap: 6px; padding-top: 12px; padding-bottom: 12px; animation: none; }
+.cap-head { display: flex; align-items: center; gap: 8px; }
+.cap-who { padding: 1px 10px; border-radius: var(--r-pill); border: 1px solid var(--border); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; }
+.cap.you .cap-who { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.cap.mozhi { border-style: dashed; }
+.cap-time { font-size: 11px; color: var(--text-muted); font-family: var(--font-num); }
+.cap-src { color: var(--text-muted); font-size: 13.5px; line-height: 1.5; }
+.cap-src.lang-ta, .cap-src.lang-hi { font-size: 15px; line-height: 1.6; }
+.cap-tgt { font-size: 15.5px; line-height: 1.6; }
+.cap-tgt.lang-ta, .cap-tgt.lang-hi { font-size: 16.5px; }
+.cap-note { font-size: 12px; color: var(--text-muted); gap: 6px; }
+.cap-note .icon { width: 14px; height: 14px; }

@@ -21,6 +21,15 @@ const ICONS = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   external: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
   ear: '<path d="M7 9a5 5 0 0 1 10 0c0 3-3 4-3 7a3 3 0 0 1-5.5 1.5"/><path d="M10 9a2 2 0 0 1 4 0"/>',
+  flag: '<path d="M6 21V4"/><path d="M6 4h11l-2.5 4L17 12H6"/>',
+  history: '<path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5"/><path d="M4 4v4.5h4.5"/><path d="M12 8v4.5l3 2"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+  save: '<path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19h14"/>',
+  trash: '<path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13"/>',
+  refresh: '<path d="M19 12a7 7 0 1 1-2-4.9"/><path d="M19 4v4h-4"/>',
+  speak: '<path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/>',
+  edit: '<path d="M5 19h4L19 9l-4-4L5 15z"/>',
+  card: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/>',
 };
 
 function icon(name, cls = "") {
@@ -43,9 +52,22 @@ function langClass(code) {
   return code === "ta" ? "lang-ta" : code === "hi" ? "lang-hi" : "";
 }
 
-/* Numbers that matter (quantities, prices, times) become mono chips. */
-function withNumberChips(text) {
-  return esc(text).replace(/\d[\d,.:]*\d|\d/g, (n) => `<span class="numchip num">${n}</span>`);
+/* Numbers that matter (quantities, prices, times) become mono chips.
+   A number the translation changed gets an outlined chip (`mismatch` from the number check).
+   Lakh-sized numbers show the international form on hover (NUM-02). */
+function withNumberChips(text, mismatch = []) {
+  const flagged = new Set((mismatch || []).map((m) => m.target_text).filter(Boolean).join(" ").match(/\d[\d,.:]*\d|\d/g) || []);
+  return esc(text).replace(/\d[\d,.:]*\d|\d/g, (n) => {
+    const plain = Number(n.replace(/,/g, ""));
+    const title = !n.includes(":") && plain >= 100000 ? ` title="${plain.toLocaleString("en-US")}"` : "";
+    const warn = flagged.has(n) ? " warn" : "";
+    return `<span class="numchip num${warn}"${title}>${n}</span>`;
+  });
+}
+
+function rupees(v) {
+  const n = Number(v || 0);
+  return `₹${n < 10 ? n.toFixed(2) : n.toFixed(0)}`;
 }
 
 const $ = (sel, root = document) => root.querySelector(sel);

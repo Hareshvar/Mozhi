@@ -1,7 +1,8 @@
 """Mozhi entry point: sets up config and logging, then opens the UI.
 
 Two windows (Architecture.md §10.3):
-- Main window, 1280 x 800: Setup guide, Before the call, Settings.
+- Main window, 1280 x 800: Setup guide, Before the call, After the call, History,
+  Settings.
 - Compact live-call window, 380 x 640, always on top, opened when a call
   starts. The main window hides during the call and comes back after.
 """
@@ -97,7 +98,20 @@ def main(argv: list[str] | None = None) -> int:
                 pass
         windows["main"].show()
 
-    api = Api(pump, open_live=open_live, close_live=close_live)
+    def save_dialog(filename: str) -> str | None:
+        window = windows.get("main")
+        if window is None:
+            return None
+        chosen = window.create_file_dialog(
+            webview.SAVE_DIALOG,
+            save_filename=filename,
+            file_types=("Markdown (*.md)", "All files (*.*)"),
+        )
+        if not chosen:
+            return None
+        return chosen if isinstance(chosen, str) else chosen[0]
+
+    api = Api(pump, open_live=open_live, close_live=close_live, save_dialog=save_dialog)
     main_window = webview.create_window(
         "Mozhi",
         url=str(WEB_DIR / "index.html"),

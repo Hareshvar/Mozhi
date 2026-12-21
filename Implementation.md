@@ -360,6 +360,31 @@ Every PRD requirement, plus the ones added in Architecture.md, and the phase tha
 - The summary is correct on the 3 test transcripts.
 - All P1 screens work in light and dark mode.
 
+**Progress (21 Dec 2026):** all 9 tasks built; 217 unit tests pass. Details are in Architecture.md §6 and §11–12.
+
+| Done-when check | Result |
+| --- | --- |
+| Number accuracy ≥ 95% | **100%** extraction: 171/171 values in 114 sentences (42 en, 36 ta, 36 hi). Live cross-check against real Sarvam translations: 228/228 with numbers sent as digits. Sending raw text gave 212/228, with 10 real number changes by Sarvam. |
+| Glossary survives 6 directions | **Yes**, live, with into-English through real speech. 17/18 over 3 rounds. The one miss (hi→ta lost "SKU 4471") was flagged on screen. |
+| Summary correct on 3 transcripts | **Yes**: 12/12 runs (3 transcripts × 4) with every number, owner, due date and language right. `tools/summary_accuracy.py` reruns it. |
+| Copy for WhatsApp | Text checked: `*bold*` headings, both languages, ✓/⚠ marks. **Pasting it into WhatsApp is left to the host.** |
+| P1 screens in light and dark | History, After the call (summary, working, failed and none), Settings, and the live window with read-back card, intro bar and cost cap, all checked as screenshots in both themes. |
+
+- **Changed from the plan, by test result:**
+  - Spoken number words are sent as digits, which fixes most of Sarvam's number errors.
+  - From Tamil or Hindi, the glossary translates plainly first, because placeholders garbled ta→hi.
+  - The consent line plays when the other person first speaks, not at start.
+  - Female voices for Tamil come from other languages, since Sarvam has none for Tamil.
+  - Summary dates, confirmations and languages are checked in code.
+- **Fixed along the way:**
+  - Read-back cards, flags and announcements would have crashed. A `side`/`kind` key in the event data collided with the emit function's own parameter.
+  - "Yes" in Tamil and Hindi wasn't recognised, because of the vowel-sign word boundary.
+- **Spent:** about ₹40 on Sarvam (number checks about ₹30, glossary and summary checks about ₹8).
+- **Still to do (live, with the host):**
+  - Read-back and the consent line on a real Meet call.
+  - Pasting a summary into WhatsApp.
+  - The Phase 4 live tests deferred earlier: speakerphone echo, Hindi speaker, Zoom/Teams, the offline test, setup timing.
+
 **Stop point:** report, and wait for the go-ahead.
 
 **Budget:** about ₹60–100.
