@@ -437,6 +437,7 @@ Mozhi cannot read the call app's own device settings directly, but it can **infe
 | --- | --- |
 | Call app capturing from anything other than `CABLE Output` | Block-level warning: "Meet is using your real microphone. Set Meet's microphone to CABLE Output." |
 | Call app playing into `CABLE Input` | Warning: "Meet's speaker is set to CABLE Input. Set it to your laptop speakers." |
+| Call app playing into Mozhi's headphones (not with wired headphones) | Warning: "Meet is playing into your headphones, so you hear them untranslated too." Added after the first Phase 4 call (21 Dec 2026): Meet's speaker on "Default" followed Windows' default output, the AirPods |
 
 The setup guide and the 30-second sound test cover the rest.
 

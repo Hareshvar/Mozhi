@@ -421,7 +421,8 @@ class CallSession:
                 self.listening_to = scan["listening_to"]
                 self._emit("call", "listening_to", apps=self.listening_to)
             if "call_app_audio" in scan:
-                found = dict(call_app_problems(scan["call_app_audio"]))
+                own = None if self.wired or self._phones is None else self._phones.endpoint.name
+                found = dict(call_app_problems(scan["call_app_audio"], headphones=own))
                 for wid, text in found.items():
                     self._warn(wid, text, level="block" if "_mic:" in wid else "warn")
                 for wid in call_app_warnings - set(found):

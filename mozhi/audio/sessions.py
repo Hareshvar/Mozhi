@@ -109,11 +109,14 @@ def call_app_problems(
     sessions: list[CallAppAudio],
     cable_output: str = "CABLE Output",
     cable_input: str = "CABLE Input",
+    headphones: str | None = None,
 ) -> list[tuple[str, str]]:
     """Wrong call-app devices, from its audio sessions (Architecture.md §8).
 
     Returns (warning id, text) pairs. Only active sessions count: a browser
-    may keep an old session open on a device it no longer uses.
+    may keep an old session open on a device it no longer uses. `headphones`
+    is Mozhi's output; pass None with wired headphones (they share the
+    speakers' endpoint, so the call app playing there is correct).
     """
     from mozhi.audio.devices import normalize_name
 
@@ -134,6 +137,14 @@ def call_app_problems(
         elif s.flow == "render" and same(s.endpoint, cable_input):
             key = f"call_app_speaker:{s.app}"
             text = f"{s.app}'s speaker is set to CABLE Input. Set it to your laptop speakers."
+        elif s.flow == "render" and headphones and same(s.endpoint, headphones):
+            # First Phase 4 call: Meet's speaker on "Default" followed Windows' default
+            # output (the AirPods), so the host heard the original under the translation.
+            key = f"call_app_speaker:{s.app}"
+            text = (
+                f"{s.app} is playing into your headphones, so you hear them untranslated too. "
+                f"Set {s.app}'s speaker to your laptop speakers (not Default)."
+            )
         else:
             continue
         if key not in seen:

@@ -301,6 +301,14 @@ Every PRD requirement, plus the ones added in Architecture.md, and the phase tha
 - **Checked on this laptop:** the real pre-call check (VB-CABLE, mic, key, Windows version all pass; headphones correctly block when the AirPods are off), and a full call cycle through the UI with real devices: live window opens and the main window hides, Pause/Resume switch the modes, End restores everything and the main window shows the transcript banner.
 - **Still to do (live, with the host):** first-run setup timing, Meet call with Pause, a speakerphone talk-over call to tune the echo gate, the failure tests (network pull, headphones unplugged, speakers unmuted, Spotify), all six directions (Hindi speaker), Zoom and Teams, and the Phase 3 carry-overs (5-minute call, 9/10 within 3 s).
 
+**Live call 1 (21 Dec 2026, Meet, AirPods, en↔ta, 13 min, ₹11.9):**
+- Latency: outgoing 37/39 voiced turns within 3 s (median 1.8 s, p90 2.1 s); incoming 26/27 (median 1.1 s, p90 1.3 s). Covers the Phase 3 carry-overs (5-minute call, 9/10 within 3 s).
+- The host heard the Tamil original under the English: Meet's speaker was on "Default", which followed Windows' default output (the AirPods), not the laptop speakers. Same cause for "unmuting the speakers changed nothing". New warning added: call app playing into Mozhi's headphones (Architecture.md §8).
+- Pause: the friend heard nothing, the host kept hearing the friend translated (as designed, F9).
+- Headphones in the case: both sides paused at once, resumed when they came back (new stream opened fine). Speakers unmuted: warning shown within 1 s.
+- Wi-Fi off: Mozhi went Offline at once (network error) and came back 32 s after Wi-Fi returned, but Wi-Fi off also cuts the Meet call itself, so pass-through can't be heard. The real offline test needs Sarvam blocked while Meet stays connected.
+- Echo scores with no speakerphone: at most 0.49 (threshold 0.55); the gate never switched on, nothing gated, no turns dropped as echo.
+
 **Stop point:** report the matrix and setup time, and wait for the go-ahead.
 
 **Budget:** about ₹80–120.

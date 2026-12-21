@@ -200,7 +200,8 @@ def evaluate(f: Facts) -> list[Check]:
         add("windows", PASS, "Windows version is supported.")
 
     # The call app's own mic and speaker, if it has opened audio already
-    for cid, text in call_app_problems(f.call_app_audio):
+    own_output = phones.name if phones is not None and not wired else None
+    for cid, text in call_app_problems(f.call_app_audio, headphones=own_output):
         add(cid, BLOCK if cid.startswith("call_app_mic") else WARN, text, "setup:apps")
 
     return checks

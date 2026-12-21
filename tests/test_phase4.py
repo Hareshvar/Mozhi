@@ -785,3 +785,21 @@ def test_state_never_includes_the_key(monkeypatch):
     monkeypatch.setattr(bridge.secrets, "load_api_key", lambda: "sk_secretsecretsecret9876")
     state = bridge.Api(bridge.EventPump()).get_state()
     assert "secretsecret" not in str(state) and state["key_masked"] == "sk_…9876"
+
+
+def test_call_app_playing_into_mozhis_headphones_is_flagged():
+    sessions = [
+        CallAppAudio("Chrome", "capture", "CABLE Output (VB-Audio Virtual Cable)", True),
+        CallAppAudio("Chrome", "render", "Headphones (Rowdy\u2019s AirPods)", True),
+    ]
+    found = call_app_problems(sessions, headphones="Headphones (Rowdy\u2019s AirPods)")
+    assert [k for k, _ in found] == ["call_app_speaker:Chrome"]
+    assert "untranslated" in found[0][1]
+    assert call_app_problems(sessions) == []  # wired: headphones are the speakers
+
+
+def test_precheck_flags_call_app_on_headphones():
+    from mozhi.engine.precheck import evaluate
+
+    audio = [CallAppAudio("Chrome", "render", "Headphones (Rowdy's AirPods)", True)]
+    assert _levels(evaluate(_facts(call_app_audio=audio)))["call_app_speaker:Chrome"] == "warn"
