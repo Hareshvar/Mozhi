@@ -34,6 +34,13 @@ button, input, select { font: inherit; color: inherit; }
 /* thin double rule */
 .rule { height: 5px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); margin: var(--s-lg) 0; }
 
+/* kolam border: two crossing lines braided around dots, at the foot of every window */
+.kolam-band { flex: none; position: relative; height: 22px; background: var(--surface-deep);
+  border-top: 3px double var(--text-muted); border-bottom: 1px solid var(--text-muted); }
+.kolam-band::before { content: ""; position: absolute; inset: 2px 0; background: var(--text);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14'%3E%3Cg fill='none' stroke='black' stroke-width='1.2'%3E%3Cpath d='M0 7C2.3 0.5 4.7 0.5 7 7S11.7 13.5 14 7'/%3E%3Cpath d='M0 7C2.3 13.5 4.7 13.5 7 7S11.7 0.5 14 7'/%3E%3C/g%3E%3Ccircle cx='3.5' cy='7' r='1.1'/%3E%3Ccircle cx='10.5' cy='7' r='1.1'/%3E%3C/svg%3E") repeat-x left center / 14px 14px;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14'%3E%3Cg fill='none' stroke='black' stroke-width='1.2'%3E%3Cpath d='M0 7C2.3 0.5 4.7 0.5 7 7S11.7 13.5 14 7'/%3E%3Cpath d='M0 7C2.3 13.5 4.7 13.5 7 7S11.7 0.5 14 7'/%3E%3C/g%3E%3Ccircle cx='3.5' cy='7' r='1.1'/%3E%3Ccircle cx='10.5' cy='7' r='1.1'/%3E%3C/svg%3E") repeat-x left center / 14px 14px; }
+
 /* ---- buttons ---- */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--s-sm);

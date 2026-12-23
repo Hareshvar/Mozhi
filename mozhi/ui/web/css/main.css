@@ -1,6 +1,7 @@
 /* Main window (1280 x 800): left rail 240 px, content area with 40 px padding. */
 
-.shell { display: grid; grid-template-columns: 240px 1fr; height: 100vh; }
+body { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+.shell { display: grid; grid-template-columns: 240px 1fr; flex: 1; min-height: 0; }
 .rail {
   display: flex; flex-direction: column; gap: var(--s-lg);
   padding: var(--s-xl) var(--s-lg) var(--s-lg); border-right: 1px solid var(--border);
